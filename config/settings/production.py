@@ -4,6 +4,8 @@ Production settings.
 
 import os
 
+from apps.payments.sandbox import is_vnpay_sandbox_url
+
 from .base import *
 
 # Validate and configure Cloudinary SDK for runtime
@@ -27,11 +29,11 @@ SMS_OTP_TEST_DOUBLE_ENABLED = False
 if (
     VNPAY_TMN_CODE
     and VNPAY_HASH_SECRET
-    and "sandbox.vnpayment.vn" in VNPAY_PAYMENT_URL.lower()
+    and is_vnpay_sandbox_url(VNPAY_PAYMENT_URL)
     and not VNPAY_ALLOW_SANDBOX_IN_PRODUCTION
 ):
     raise ImproperlyConfigured(
-        "VNPAY_PAYMENT_URL points to sandbox.vnpayment.vn in production; "
+        "VNPAY_PAYMENT_URL points to a VNPAY sandbox host in production; "
         "configure a production gateway URL or set VNPAY_ALLOW_SANDBOX_IN_PRODUCTION=True."
     )
 

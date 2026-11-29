@@ -114,7 +114,7 @@ services:
       VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
       VNPAY_PAYMENT_URL: ${VNPAY_PAYMENT_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
-      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-${NGROK_DOMAIN:+https://${NGROK_DOMAIN}/api/v1/payments/vnpay/return/}}
       VNPAY_FRONTEND_RESULT_URL: ${VNPAY_FRONTEND_RESULT_URL:-}
       VNPAY_TOPUP_MIN: ${VNPAY_TOPUP_MIN:-10000}
       VNPAY_TOPUP_MAX: ${VNPAY_TOPUP_MAX:-50000000}
@@ -236,6 +236,48 @@ services:
     depends_on:
       web:
         condition: service_healthy
+
+  tunnel-edge:
+    profiles: ["tunnel"]
+    image: nginx:1.30.8-alpine
+    restart: unless-stopped
+    volumes:
+      - ./docker/nginx-tunnel-edge.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      web:
+        condition: service_healthy
+
+  ngrok:
+    profiles: ["tunnel"]
+    image: ngrok/ngrok:3.39.13-alpine
+    restart: unless-stopped
+    ports:
+      # Security boundary: bind inspector exclusively to local loopback interface 127.0.0.1
+      - "127.0.0.1:${NGROK_INSPECTOR_PORT:-4040}:4040"
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+      NGROK_DOMAIN: ${NGROK_DOMAIN:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -z "$$NGROK_AUTHTOKEN" ]; then
+          echo "ERROR: NGROK_AUTHTOKEN is required when the 'tunnel' profile is enabled." >&2
+          exit 1
+        fi
+        case "$$NGROK_DOMAIN" in
+          *://* | */*)
+            echo "ERROR: NGROK_DOMAIN must be a hostname only (without scheme or '/'), got '$$NGROK_DOMAIN'." >&2
+            exit 1
+            ;;
+        esac
+        if [ -n "$$NGROK_DOMAIN" ]; then
+          exec /entrypoint.sh http tunnel-edge:8080 --log=stdout --log-level=info --url "https://$$NGROK_DOMAIN"
+        else
+          exec /entrypoint.sh http tunnel-edge:8080 --log=stdout --log-level=info
+        fi
+    depends_on:
+      tunnel-edge:
+        condition: service_started
 
 volumes:
   postgres_data:

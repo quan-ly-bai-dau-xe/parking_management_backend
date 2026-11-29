@@ -10,6 +10,7 @@ from django.conf import settings
 from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
+from apps.payments.sandbox import is_vnpay_sandbox_url
 from apps.wallet.models import Wallet, WalletTransaction
 
 
@@ -65,10 +66,10 @@ class MeWalletDetailSerializer(WalletSerializer):
     def get_topup_channels(self, obj: Wallet) -> dict[str, bool | int]:
         tmn_code = str(getattr(settings, "VNPAY_TMN_CODE", "") or "").strip()
         hash_secret = str(getattr(settings, "VNPAY_HASH_SECRET", "") or "").strip()
-        payment_url = str(getattr(settings, "VNPAY_PAYMENT_URL", "") or "").lower()
+        payment_url = str(getattr(settings, "VNPAY_PAYMENT_URL", "") or "")
         return {
             "vnpay_enabled": bool(tmn_code and hash_secret),
-            "vnpay_is_sandbox": "sandbox.vnpayment.vn" in payment_url,
+            "vnpay_is_sandbox": is_vnpay_sandbox_url(payment_url),
             "vnpay_topup_min": int(getattr(settings, "VNPAY_TOPUP_MIN", 10000)),
             "vnpay_topup_max": int(getattr(settings, "VNPAY_TOPUP_MAX", 50000000)),
             "simulated_vietqr_enabled": bool(
