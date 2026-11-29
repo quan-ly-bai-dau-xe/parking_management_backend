@@ -60,4 +60,3 @@ urlpatterns = [
         name="customer-wallet-deduct",
     ),
 ]
-

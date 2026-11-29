@@ -47,7 +47,7 @@ from apps.core.exceptions import BusinessAPIException
 from apps.core.messages import get_prop_message, get_srs_message
 from apps.customers.models import Customer
 
-# cspell:disable
+# cspell:disable  # noqa: ERA001
 # High-entropy pre-computed dummy hashes for anti-timing protection (OWASP CWE-208 / TL-52)
 DUMMY_ARGON2_HASH = (
     "argon2$argon2id$v=19$m=102400,t=2,p=8$"
@@ -59,7 +59,7 @@ DUMMY_PBKDF2_HASH = (
     "pbkdf2_sha256$1500000$X6Ww7hyHfCtJ8d2Gti51VG$"
     "7WahN7QjfBP80klAivKpmJKntm4BQrdFPIRBQS0ELps="
 )
-# cspell:enable
+# cspell:enable  # noqa: ERA001
 
 
 class OTPResult(str):
@@ -118,7 +118,7 @@ def get_dummy_password_hash() -> str:
         primary_hasher = get_hasher()
         if primary_hasher.algorithm and primary_hasher.algorithm.startswith("pbkdf2"):
             return DUMMY_PBKDF2_HASH
-    except (ValueError, LookupError):
+    except ValueError, LookupError:
         pass
     return DUMMY_ARGON2_HASH
 

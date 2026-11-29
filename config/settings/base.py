@@ -329,7 +329,7 @@ PARKING_REVIEW_MIN_SHARPNESS: float = env.float(
 # ==============================================================================
 # Concurrency & Backpressure Settings (H3, J2)
 # ==============================================================================
-# Invariant: GUNICORN_THREADS (6) > PARKING_OCR_CONCURRENCY_LIMIT (4)
+# Invariant: GUNICORN_THREADS (6) > PARKING_OCR_CONCURRENCY_LIMIT (4)  # noqa: ERA001
 PARKING_OCR_CONCURRENCY_LIMIT: int = env.int("PARKING_OCR_CONCURRENCY_LIMIT", default=4)
 PARKING_OCR_QUEUE_TIMEOUT: float = env.float("PARKING_OCR_QUEUE_TIMEOUT", default=2.0)
 PARKING_OCR_RETRY_AFTER: int = env.int("PARKING_OCR_RETRY_AFTER", default=3)

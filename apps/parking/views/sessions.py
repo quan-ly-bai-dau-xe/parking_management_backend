@@ -931,7 +931,9 @@ class SessionDetailView(APIView):
         if "slot_id" in validated_data:
             slot_id = validated_data["slot_id"]
             if slot_id is not None:
-                new_slot = ParkingSlot.objects.filter(id=slot_id, deleted_at__isnull=True).first()
+                new_slot = ParkingSlot.objects.filter(
+                    id=slot_id, deleted_at__isnull=True
+                ).first()
                 if not new_slot:
                     raise BusinessAPIException(
                         code="MSG-4.4.1-M01",
@@ -966,13 +968,18 @@ class SessionDetailView(APIView):
 
             # Nếu đổi từ ô cũ sang ô mới, giải phóng ô cũ nếu không còn phiên nào khác
             if old_slot and (slot_id is None or old_slot.id != slot_id):
-                other_active = VehicleEntryExitLog.objects.filter(
-                    slot=old_slot, exit_time__isnull=True
-                ).exclude(id=session.id).exists()
+                other_active = (
+                    VehicleEntryExitLog.objects.filter(
+                        slot=old_slot, exit_time__isnull=True
+                    )
+                    .exclude(id=session.id)
+                    .exists()
+                )
                 if not other_active and old_slot.status == "OCCUPIED":
                     old_slot.status = "AVAILABLE"
                     old_slot.save(update_fields=["status"])
 
         updated_session = get_session_by_id(pk)
-        return Response(SessionDetailSerializer(updated_session).data, status=status.HTTP_200_OK)
-
+        return Response(
+            SessionDetailSerializer(updated_session).data, status=status.HTTP_200_OK
+        )

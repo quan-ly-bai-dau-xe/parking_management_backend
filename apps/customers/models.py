@@ -139,4 +139,3 @@ class CustomerWalletTransaction(models.Model):
 
     def __str__(self):
         return f"Tx {self.id} ({self.transaction_type}): {self.amount}đ"
-

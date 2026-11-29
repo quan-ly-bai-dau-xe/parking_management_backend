@@ -14,7 +14,6 @@ from apps.parking.models import PlateBlacklist, VehicleEntryExitLog
 from apps.parking.services.ocr import PlateRecognizer
 from apps.tickets.models import Ticket
 from apps.vehicles.models import Vehicle
-from apps.wallet.models import Wallet
 
 
 class CombinedVehicleContext:
@@ -32,7 +31,7 @@ class CombinedVehicleContext:
         open_session: VehicleEntryExitLog | None = None,
         active_ticket: Ticket | None = None,
         is_blacklisted: bool = False,
-        wallet: Wallet | None = None,
+        wallet: Any = None,
     ) -> None:
         self.plate_normalized = plate_normalized
         self.vehicle = vehicle
@@ -224,7 +223,10 @@ def get_combined_vehicle_context(
         if customer is not None:
             try:
                 candidate_wallet = customer.wallet
-                if candidate_wallet and candidate_wallet.deleted_at is None:
+                if (
+                    candidate_wallet
+                    and getattr(candidate_wallet, "deleted_at", None) is None
+                ):
                     wallet = candidate_wallet
             except ObjectDoesNotExist:
                 wallet = None

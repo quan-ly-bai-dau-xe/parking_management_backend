@@ -247,7 +247,7 @@ class TestNonCircularReferenceContractStress35Cases:
     """
 
     SYNTHETIC_CASES = [
-        # (plate_text, confidence, min_char_conf, box, model_agree, fallback, threshold, has_vehicle, is_bl, desc)
+        # Tuple fields: plate_text, confidence, min_char_conf, box, model_agree, fallback, threshold, has_vehicle, is_bl, desc
         (
             "51F69881",
             99.0,

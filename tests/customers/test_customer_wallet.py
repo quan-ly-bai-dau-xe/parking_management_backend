@@ -10,6 +10,7 @@ Covers strictly 4 test cases per user requirement:
 from __future__ import annotations
 
 from decimal import Decimal
+
 import pytest
 from django.db import IntegrityError, connection
 
@@ -84,7 +85,7 @@ def test_deduct_20k_success(target_customer: Customer):
 
 def test_reject_overdraft_insufficient_funds(target_customer: Customer):
     """Test chặn rút quá số dư: Trừ 999.999.999đ."""
-    wallet = get_or_create_customer_wallet(target_customer)
+    get_or_create_customer_wallet(target_customer)
     overdraft_amount = Decimal("999999999.00")
     with pytest.raises(BusinessAPIException) as exc_info:
         deduct_from_wallet(
@@ -100,9 +101,8 @@ def test_database_check_constraint_balance_nonnegative(target_customer: Customer
     """balance: Kiểu NUMERIC(12, 2) có ràng buộc CHECK (balance >= 0) — ngăn chặn tuyệt đối việc số dư bị âm."""
     wallet = get_or_create_customer_wallet(target_customer)
     # Cố tình thực thi câu lệnh SQL UPDATE ép số dư âm nhằm kiểm tra DB CHECK CONSTRAINT
-    with pytest.raises(IntegrityError):
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE customer_wallet SET balance = -1000.00 WHERE id = %s",
-                [wallet.id],
-            )
+    with pytest.raises(IntegrityError), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE customer_wallet SET balance = -1000.00 WHERE id = %s",
+            [wallet.id],
+        )

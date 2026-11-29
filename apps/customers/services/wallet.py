@@ -62,7 +62,8 @@ def deposit_to_wallet(
         balance_before=balance_before,
         balance_after=balance_after,
         reference_code=reference_code,
-        description=description or f"Nạp tiền vào ví Smart Parking ({dec_amount:,.0f}đ)",
+        description=description
+        or f"Nạp tiền vào ví Smart Parking ({dec_amount:,.0f}đ)",
     )
 
     return {

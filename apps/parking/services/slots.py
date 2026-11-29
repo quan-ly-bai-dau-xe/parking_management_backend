@@ -400,7 +400,9 @@ def update_parking_slot(
                 new_status = data["status"]
                 _validate_slot_status_transition(current_slot, new_status)
                 if previous_status == "MAINTENANCE" and new_status == "AVAILABLE":
-                    new_status = _release_stale_slot_bindings_for_maintenance(current_slot.id)
+                    new_status = _release_stale_slot_bindings_for_maintenance(
+                        current_slot.id
+                    )
                 current_slot.status = new_status
             if "map_row" in data:
                 current_slot.map_row = data["map_row"]

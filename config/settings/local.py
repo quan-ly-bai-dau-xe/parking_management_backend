@@ -48,8 +48,8 @@ CSRF_TRUSTED_ORIGINS = env.list(
     ],
 )
 
-# PostgreSQL 18.6 database configuration loaded from environment variables
-# (POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST, POSTGRES_PORT)
+# PostgreSQL 18.6 database configuration loaded from environment variables:
+# POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST, POSTGRES_PORT
 # SQLite configuration completely removed per architecture specification.
 DB_POOL_ENABLE = env.bool("DB_POOL_ENABLE", default=False)
 DB_CONN_HEALTH_CHECKS = env.bool("DB_CONN_HEALTH_CHECKS", default=True)
@@ -91,8 +91,7 @@ INSTALLED_APPS += [
     # Add any development-only apps here
 ]
 
-# Disable password validation for development (optional)
-# AUTH_PASSWORD_VALIDATORS = []
+# Password validation is enabled by default.
 
 # Logging: Rule 07 Section 5 compliance - default False to prevent customer PII leakage
 LOG_SQL_QUERIES = env.bool("DJANGO_LOG_SQL_QUERIES", default=False)

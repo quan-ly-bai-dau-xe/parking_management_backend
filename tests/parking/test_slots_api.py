@@ -42,7 +42,9 @@ def operator_account(db):
 @pytest.fixture
 def parking_setup(db):
     lot = ParkingLot.objects.create(code="LOT_01", name="Smart Mobility Parking")
-    floor = ParkingFloor.objects.create(lot=lot, code="B1", name="Tầng B1", sort_order=1)
+    floor = ParkingFloor.objects.create(
+        lot=lot, code="B1", name="Tầng B1", sort_order=1
+    )
     zone = ParkingZone.objects.create(floor=floor, code="A", name="Khu A")
     slot1 = ParkingSlot.objects.create(
         zone=zone, code="A-01", slot_kind="STANDARD", status="AVAILABLE"
@@ -78,7 +80,9 @@ def test_filter_slots_by_floor_and_status(api_client, operator_account, parking_
     slot1.status = "MAINTENANCE"
     slot1.save()
 
-    response = api_client.get(f"/api/v1/parking/slots/?floor=B1&status=MAINTENANCE&search={slot1.code}")
+    response = api_client.get(
+        f"/api/v1/parking/slots/?floor=B1&status=MAINTENANCE&search={slot1.code}"
+    )
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert len(data) == 1

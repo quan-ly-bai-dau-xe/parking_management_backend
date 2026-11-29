@@ -124,7 +124,7 @@ def test_me_notifications_filters_isolation_and_mark_read_pair_constraint(
         read_at=None,
     )
 
-    # Filters: is_read & notification_type
+    # Test filters: is_read & notification_type
     r_unread = customer_client.get("/api/v1/me/notifications/?is_read=false")
     assert r_unread.status_code == 200
     assert [row["id"] for row in r_unread.json()["results"]] == [n1.id]

@@ -1,5 +1,6 @@
 import os
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import MagicMock, patch
 
 import django
@@ -9,11 +10,12 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.test")
 django.setup()
 
 from apps.core.exceptions import BusinessAPIException  # noqa: E402
+from apps.parking.models import ParkingSlot  # noqa: E402
 from apps.parking.services.slots import _validate_slot_status_transition  # noqa: E402
 
 
-def _make_slot(status: str, slot_id: int = 1) -> SimpleNamespace:
-    return SimpleNamespace(id=slot_id, status=status)
+def _make_slot(status: str, slot_id: int = 1) -> ParkingSlot:
+    return cast(ParkingSlot, SimpleNamespace(id=slot_id, status=status))
 
 
 class TestSlotStatusTransitionRules:

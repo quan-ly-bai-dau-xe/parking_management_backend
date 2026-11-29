@@ -681,4 +681,3 @@ class SessionUpdateSerializer(serializers.Serializer):
         allow_blank=True,
         help_text="Ghi chú phiên đỗ",
     )
-

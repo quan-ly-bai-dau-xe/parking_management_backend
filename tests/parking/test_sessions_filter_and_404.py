@@ -77,7 +77,7 @@ def test_sessions_filter_page_size_bounds_returns_400(auth_employee):
     assert resp_100k.data["code"] == "PROP-GEN-P01"
     assert "page_size" in resp_100k.data["details"]
 
-    # page_size = 0
+    # Test page_size = 0
     resp_0 = client.get("/api/v1/parking/sessions/?page_size=0")
     assert resp_0.status_code == status.HTTP_400_BAD_REQUEST
     assert resp_0.data["code"] == "PROP-GEN-P01"
