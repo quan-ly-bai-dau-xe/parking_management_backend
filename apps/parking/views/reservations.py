@@ -4,6 +4,7 @@ Views for SlotReservation and Customer Parking Map endpoints (SRS 4.5.2).
 
 from __future__ import annotations
 
+from django.conf import settings
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -169,6 +170,34 @@ class SlotReservationCancelView(APIView):
         hydrated = get_reservation_by_id(reservation.id) or reservation
         return Response(
             SlotReservationSerializer(hydrated).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class SlotReservationPolicyView(APIView):
+    """
+    GET /api/v1/parking/reservations/policy/
+    Return active reservation deposit and cancellation cutoff policy.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request: Request) -> Response:
+        deposit_amount = float(
+            getattr(settings, "RESERVATION_DEPOSIT_AMOUNT", 20000)
+        )
+        cancel_cutoff_minutes = int(
+            getattr(settings, "RESERVATION_CANCEL_CUTOFF_MINUTES", 30)
+        )
+        refund_percent = int(
+            getattr(settings, "RESERVATION_REFUND_PERCENT", 100)
+        )
+        return Response(
+            {
+                "deposit_amount": deposit_amount,
+                "cancel_cutoff_minutes": cancel_cutoff_minutes,
+                "refund_percent": refund_percent,
+            },
             status=status.HTTP_200_OK,
         )
 

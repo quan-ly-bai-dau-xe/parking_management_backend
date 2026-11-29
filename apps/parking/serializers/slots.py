@@ -111,6 +111,9 @@ class SlotItemSerializer(serializers.Serializer):
     vehicle_types = serializers.SerializerMethodField(
         help_text="Danh sách mã loại xe cho phép"
     )
+    vehicle_type = serializers.SerializerMethodField(
+        help_text="Loại xe thực tế đang đỗ hoặc đặt trước"
+    )
     plate = serializers.SerializerMethodField(
         help_text="Biển số xe đang đỗ hoặc liên kết nếu có"
     )
@@ -212,6 +215,18 @@ class SlotItemSerializer(serializers.Serializer):
         ):
             return obj.zone.floor.lot_id
         return 0
+
+    def get_vehicle_type(self, obj: ParkingSlot) -> str | None:
+        session = self._get_open_session(obj)
+        if session and session.vehicle and getattr(session.vehicle, "vehicle_type", None):
+            return getattr(session.vehicle.vehicle_type, "name", None)
+        rsv = self._get_active_reservation(obj)
+        if rsv and rsv.vehicle and getattr(rsv.vehicle, "vehicle_type", None):
+            return getattr(rsv.vehicle.vehicle_type, "name", None)
+        tkt = self._get_active_ticket(obj)
+        if tkt and tkt.vehicle and getattr(tkt.vehicle, "vehicle_type", None):
+            return getattr(tkt.vehicle.vehicle_type, "name", None)
+        return None
 
     def get_vehicle_types(self, obj: ParkingSlot) -> list[str]:
         types: list[str] = []
@@ -324,6 +339,12 @@ class SlotDetailSerializer(SlotItemSerializer):
         diff = timezone.now() - session.entry_time if session.entry_time else None
         is_overstay = bool(diff and diff.total_seconds() > 86400)
 
+        vehicle_type_name = None
+        vehicle_type_code = None
+        if session.vehicle and getattr(session.vehicle, "vehicle_type", None):
+            vehicle_type_name = getattr(session.vehicle.vehicle_type, "name", None)
+            vehicle_type_code = getattr(session.vehicle.vehicle_type, "code", None)
+
         return {
             "session_code": session.session_code,
             "entry_time": session.entry_time.isoformat()
@@ -331,6 +352,8 @@ class SlotDetailSerializer(SlotItemSerializer):
             else None,
             "entry_gate_name": gate_name,
             "vehicle_plate": session.license_plate,
+            "vehicle_type": vehicle_type_name,
+            "vehicle_type_code": vehicle_type_code,
             "customer_name": customer_name,
             "duration": format_duration_vietnamese(session.entry_time)
             if session.entry_time
@@ -344,6 +367,11 @@ class SlotDetailSerializer(SlotItemSerializer):
             return None
 
         plate = rsv.vehicle.license_plate if rsv.vehicle else None
+        vehicle_type_name = None
+        vehicle_type_code = None
+        if rsv.vehicle and getattr(rsv.vehicle, "vehicle_type", None):
+            vehicle_type_name = getattr(rsv.vehicle.vehicle_type, "name", None)
+            vehicle_type_code = getattr(rsv.vehicle.vehicle_type, "code", None)
         name = rsv.reserved_name
         if not name and rsv.customer:
             name = getattr(rsv.customer, "full_name", "")
@@ -359,6 +387,8 @@ class SlotDetailSerializer(SlotItemSerializer):
             if rsv.reserved_until
             else None,
             "vehicle_plate": plate,
+            "vehicle_type": vehicle_type_name,
+            "vehicle_type_code": vehicle_type_code,
         }
 
     def get_active_ticket(self, obj: ParkingSlot) -> dict[str, Any] | None:

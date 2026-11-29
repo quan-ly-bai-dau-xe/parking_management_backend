@@ -203,6 +203,7 @@ class SlotReservation(SoftDeleteModel):
     reserved_from = models.DateTimeField()
     reserved_until = models.DateTimeField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="ACTIVE")
+    deposit_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     notes = models.TextField(null=True, blank=True)
     created_by = models.ForeignKey(
         "employees.Employee",

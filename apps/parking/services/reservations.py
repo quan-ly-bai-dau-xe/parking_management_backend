@@ -7,13 +7,22 @@ and relies on PostgreSQL GiST exclusion constraint excl_reservation_slot_time_ov
 
 from __future__ import annotations
 
+from datetime import timedelta
+from decimal import Decimal
 import logging
 import re
 from typing import Any
 
+from django.conf import settings
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.utils import timezone
 from rest_framework import status
+
+from apps.wallet.services.wallet import (
+    credit_wallet,
+    debit_wallet,
+    ensure_wallet_for_customer,
+)
 
 from apps.audit.models import ActivityLog
 from apps.core.exceptions import (
@@ -326,7 +335,13 @@ def create_slot_reservation(
 
         try:
             # Use atomic savepoint so any IntegrityError (23P01 GiST) leaves transaction clean
+            deposit_amount = Decimal("0.00")
+            configured_deposit = Decimal(
+                str(getattr(settings, "RESERVATION_DEPOSIT_AMOUNT", "20000.00"))
+            )
             with transaction.atomic():
+                if role == "CUSTOMER" and customer is not None and configured_deposit > 0:
+                    deposit_amount = configured_deposit
                 reservation = SlotReservation.objects.create(
                     code=res_code,
                     slot=slot,
@@ -337,9 +352,22 @@ def create_slot_reservation(
                     reserved_from=reserved_from,
                     reserved_until=reserved_until,
                     status="ACTIVE",
+                    deposit_amount=deposit_amount,
                     notes=notes,
                     created_by=created_by_employee,
                 )
+                if deposit_amount > 0 and customer is not None:
+                    wallet = ensure_wallet_for_customer(customer.id)
+                    debit_wallet(
+                        wallet_id=wallet.id,
+                        amount=deposit_amount,
+                        kind="PARKING_FEE",
+                        idempotency_key=f"rsv-deposit-{reservation.code}",
+                        note=f"Đặt cọc giữ chỗ ô {slot.code} ({reservation.code})",
+                        reference_id=reservation.id,
+                        actor_id=getattr(actor_user, "id", None),
+                        reference_type="SLOT_RESERVATION",
+                    )
         except (IntegrityError, DatabaseError) as exc:
             mapped = map_database_exception_to_business_error(exc)
             if mapped is not None:
@@ -411,8 +439,44 @@ def cancel_slot_reservation(
                 status_code=status.HTTP_409_CONFLICT,
             )
 
+        cutoff_minutes = int(
+            getattr(settings, "RESERVATION_CANCEL_CUTOFF_MINUTES", 30)
+        )
+        if role == "CUSTOMER" and (
+            reservation.reserved_from - timezone.now()
+            < timedelta(minutes=cutoff_minutes)
+        ):
+            raise BusinessAPIException(
+                code="PROP-GEN-P01",
+                message=(
+                    f"Không thể tự hủy trong vòng {cutoff_minutes} phút trước giờ "
+                    "nhận chỗ, vui lòng liên hệ nhân viên bãi xe."
+                ),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
         reservation.status = "CANCELLED"
         reservation.save(update_fields=["status", "updated_at"])
+
+        if (
+            reservation.deposit_amount
+            and reservation.deposit_amount > 0
+            and reservation.customer_id
+        ):
+            wallet = ensure_wallet_for_customer(reservation.customer_id)
+            slot_code_for_note = (
+                reservation.slot.code if reservation.slot else str(reservation.slot_id)
+            )
+            credit_wallet(
+                wallet_id=wallet.id,
+                amount=reservation.deposit_amount,
+                kind="REFUND",
+                idempotency_key=f"rsv-refund-{reservation.id}",
+                note=f"Hoàn tiền đặt cọc hủy chỗ ô {slot_code_for_note} ({reservation.code})",
+                reference_id=reservation.id,
+                actor_id=getattr(actor_user, "id", None),
+                reference_type="SLOT_RESERVATION",
+            )
 
         slot_code = (
             reservation.slot.code if reservation.slot else str(reservation.slot_id)

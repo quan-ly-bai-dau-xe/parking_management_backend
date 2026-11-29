@@ -27,6 +27,21 @@ class TicketTypeSerializer(serializers.ModelSerializer):
         ]
 
 
+def _format_slot_location(slot) -> str:
+    if not slot:
+        return "Chưa có vị trí"
+    floor_name = getattr(slot.zone.floor, "name", "") if slot.zone else ""
+    zone_code = getattr(slot.zone, "code", "") if slot.zone else ""
+    slot_code = slot.code or ""
+    if zone_code and not slot_code.upper().startswith(zone_code.upper()):
+        slot_display = f"{zone_code}-{slot_code}" if slot_code else zone_code
+    else:
+        slot_display = slot_code
+    if zone_code and slot_display.upper().startswith(f"{zone_code.upper()}{zone_code.upper()}-"):
+        slot_display = slot_display[len(zone_code):]
+    return f"{floor_name} - {slot_display}".strip(" -")
+
+
 class TicketListSerializer(serializers.Serializer):
     """Serializer cho từng dòng vé đỗ xe trong danh sách."""
 
@@ -50,13 +65,7 @@ class TicketListSerializer(serializers.Serializer):
     row_version = serializers.IntegerField()
 
     def get_slot_location(self, obj: Ticket) -> str:
-        if obj.slot:
-            floor_name = (
-                getattr(obj.slot.zone.floor, "name", "") if obj.slot.zone else ""
-            )
-            zone_code = getattr(obj.slot.zone, "code", "") if obj.slot.zone else ""
-            return f"{floor_name} - {zone_code}{obj.slot.code}".strip(" -")
-        return "Chưa có vị trí"
+        return _format_slot_location(obj.slot)
 
     def get_status_display(self, obj: Ticket) -> str:
         status_map = {
@@ -164,13 +173,7 @@ class TicketDetailSerializer(serializers.Serializer):
     renewals = TicketRenewalHistorySerializer(many=True, read_only=True)
 
     def get_slot_location(self, obj: Ticket) -> str:
-        if obj.slot:
-            floor_name = (
-                getattr(obj.slot.zone.floor, "name", "") if obj.slot.zone else ""
-            )
-            zone_code = getattr(obj.slot.zone, "code", "") if obj.slot.zone else ""
-            return f"{floor_name} - {zone_code}{obj.slot.code}".strip(" -")
-        return "Chưa có vị trí"
+        return _format_slot_location(obj.slot)
 
     def get_status_display(self, obj: Ticket) -> str:
         status_map = {

@@ -113,6 +113,12 @@ class SessionDetailSerializer(serializers.ModelSerializer):
     exit_handled_by_position = serializers.SerializerMethodField(
         help_text="Chức vụ nhân viên phụ trách cổng ra"
     )
+    ticket_type = serializers.SerializerMethodField(
+        help_text="Mã loại vé của phiên đỗ (DAILY, MONTHLY, QUARTERLY, YEARLY)"
+    )
+    ticket_type_name = serializers.SerializerMethodField(
+        help_text="Tên loại vé của phiên đỗ"
+    )
     duration_seconds = serializers.SerializerMethodField(
         help_text="Tổng thời gian đỗ xe tính bằng giây"
     )
@@ -133,6 +139,12 @@ class SessionDetailSerializer(serializers.ModelSerializer):
     )
     exit_handled_by_position = serializers.SerializerMethodField(
         help_text="Chức vụ nhân viên phụ trách cổng ra"
+    )
+    ticket_type = serializers.SerializerMethodField(
+        help_text="Mã loại vé của phiên đỗ (DAILY, MONTHLY, QUARTERLY, YEARLY)"
+    )
+    ticket_type_name = serializers.SerializerMethodField(
+        help_text="Tên loại vé của phiên đỗ"
     )
 
     class Meta:
@@ -167,6 +179,8 @@ class SessionDetailSerializer(serializers.ModelSerializer):
             "exit_handled_by_name",
             "exit_handled_by_code",
             "exit_handled_by_position",
+            "ticket_type",
+            "ticket_type_name",
             "notes",
             "created_at",
         ]
@@ -205,6 +219,18 @@ class SessionDetailSerializer(serializers.ModelSerializer):
     def get_exit_handled_by_position(self, obj: VehicleEntryExitLog) -> str | None:
         if obj.exit_handled_by and obj.exit_handled_by.position:
             return obj.exit_handled_by.position.name
+        return None
+
+    def get_ticket_type(self, obj: VehicleEntryExitLog) -> str | None:
+        ticket = getattr(obj, "ticket", None)
+        if ticket and getattr(ticket, "ticket_type", None):
+            return ticket.ticket_type.code
+        return None
+
+    def get_ticket_type_name(self, obj: VehicleEntryExitLog) -> str | None:
+        ticket = getattr(obj, "ticket", None)
+        if ticket and getattr(ticket, "ticket_type", None):
+            return ticket.ticket_type.name
         return None
 
     def get_duration_seconds(self, obj: VehicleEntryExitLog) -> int:
@@ -433,6 +459,12 @@ class SessionListItemSerializer(serializers.ModelSerializer):
     exit_handled_by_position = serializers.SerializerMethodField(
         help_text="Chức vụ nhân viên phụ trách cổng ra"
     )
+    ticket_type = serializers.SerializerMethodField(
+        help_text="Mã loại vé của phiên đỗ (DAILY, MONTHLY, QUARTERLY, YEARLY)"
+    )
+    ticket_type_name = serializers.SerializerMethodField(
+        help_text="Tên loại vé của phiên đỗ"
+    )
 
     class Meta:
         model = VehicleEntryExitLog
@@ -462,6 +494,8 @@ class SessionListItemSerializer(serializers.ModelSerializer):
             "exit_handled_by_name",
             "exit_handled_by_code",
             "exit_handled_by_position",
+            "ticket_type",
+            "ticket_type_name",
             "notes",
         ]
 
@@ -496,6 +530,18 @@ class SessionListItemSerializer(serializers.ModelSerializer):
     def get_exit_handled_by_position(self, obj: VehicleEntryExitLog) -> str | None:
         if obj.exit_handled_by and obj.exit_handled_by.position:
             return obj.exit_handled_by.position.name
+        return None
+
+    def get_ticket_type(self, obj: VehicleEntryExitLog) -> str | None:
+        ticket = getattr(obj, "ticket", None)
+        if ticket and getattr(ticket, "ticket_type", None):
+            return ticket.ticket_type.code
+        return None
+
+    def get_ticket_type_name(self, obj: VehicleEntryExitLog) -> str | None:
+        ticket = getattr(obj, "ticket", None)
+        if ticket and getattr(ticket, "ticket_type", None):
+            return ticket.ticket_type.name
         return None
 
     def get_duration_seconds(self, obj: VehicleEntryExitLog) -> int:

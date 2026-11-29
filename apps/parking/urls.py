@@ -17,6 +17,7 @@ from apps.parking.views import (
     SlotListCreateView,
     SlotReservationCancelView,
     SlotReservationListView,
+    SlotReservationPolicyView,
     SlotReserveView,
     VehicleLookupView,
     VehicleSearchView,
@@ -44,6 +45,11 @@ urlpatterns = [
         "reservations/",
         SlotReservationListView.as_view(),
         name="reservation-list",
+    ),
+    path(
+        "reservations/policy/",
+        SlotReservationPolicyView.as_view(),
+        name="reservation-policy",
     ),
     path(
         "reservations/<int:pk>/cancel/",

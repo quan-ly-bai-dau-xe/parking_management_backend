@@ -9,6 +9,7 @@ from apps.parking.views.reservations import (
     MeParkingStructureView,
     SlotReservationCancelView,
     SlotReservationListView,
+    SlotReservationPolicyView,
     SlotReserveView,
 )
 from apps.parking.views.scans import PlateScanView
@@ -39,6 +40,7 @@ __all__ = [
     "SlotListCreateView",
     "SlotReservationCancelView",
     "SlotReservationListView",
+    "SlotReservationPolicyView",
     "SlotReserveView",
     "VehicleLookupView",
     "VehicleSearchView",
