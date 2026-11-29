@@ -218,6 +218,111 @@ def create_parking_slot(
         raise exc
 
 
+def _validate_slot_status_transition(
+    current_slot: ParkingSlot,
+    new_status: str,
+) -> None:
+    """
+    Kiểm tra quy tắc chuyển đổi trạng thái ô đỗ cho Manager:
+    - Trùng trạng thái -> HTTP 400 (PROP-4.8.3-SAME-STATUS)
+    - MAINTENANCE -> chỉ cho phép AVAILABLE
+    - OCCUPIED -> chỉ cho phép AVAILABLE khi không còn phiên đỗ mở
+    - RESERVED -> chặn tự ý chuyển khi vẫn còn đặt chỗ ACTIVE còn hiệu lực
+    """
+    previous_status = current_slot.status
+    if previous_status == new_status:
+        raise BusinessAPIException(
+            code="PROP-4.8.3-SAME-STATUS",
+            message="Ô đỗ đã ở trạng thái này.",
+            status_code=400,
+        )
+
+    if previous_status == "MAINTENANCE" and new_status != "AVAILABLE":
+        raise BusinessAPIException(
+            code="PROP-4.8.3-LOCKED-MAINTENANCE",
+            message="Ô đỗ đang bị khóa bảo trì, phải mở lại (AVAILABLE) trước khi chuyển trạng thái khác.",
+            status_code=409,
+        )
+
+    if previous_status == "OCCUPIED":
+        if new_status != "AVAILABLE":
+            raise BusinessAPIException(
+                code="PROP-4.8.3-OCCUPIED-TRANSITION",
+                message="Ô đỗ đang có xe đỗ, phải checkout/giải phóng xe sang AVAILABLE trước.",
+                status_code=409,
+            )
+        has_open_session = VehicleEntryExitLog.objects.filter(
+            slot_id=current_slot.id,
+            exit_time__isnull=True,
+        ).exists()
+        if has_open_session:
+            raise BusinessAPIException(
+                code="PROP-4.8.3-OPEN-SESSION",
+                message="Xe chưa checkout khỏi bãi, không thể chuyển ô đỗ sang AVAILABLE.",
+                status_code=409,
+            )
+
+    if previous_status == "RESERVED":
+        now = timezone.now()
+        has_active_reservation = SlotReservation.objects.filter(
+            slot_id=current_slot.id,
+            deleted_at__isnull=True,
+            status="ACTIVE",
+            reserved_until__gt=now,
+        ).exists()
+        if has_active_reservation:
+            raise BusinessAPIException(
+                code="PROP-4.8.3-ACTIVE-RESERVATION",
+                message="Ô đỗ đang có đặt chỗ còn hiệu lực, không được tự ý chuyển trạng thái.",
+                status_code=409,
+            )
+
+        if new_status == "AVAILABLE":
+            has_active_ticket = Ticket.objects.filter(
+                slot_id=current_slot.id,
+                deleted_at__isnull=True,
+                status__in=["ACTIVE", "RENEWING"],
+                effective_from__lte=now,
+                effective_to__gt=now,
+            ).exists()
+            if has_active_ticket:
+                raise BusinessAPIException(
+                    code="PROP-4.8.3-ACTIVE-TICKET",
+                    message="Ô đỗ đang có vé định kỳ còn hiệu lực, không thể đánh dấu trống.",
+                    status_code=409,
+                )
+
+
+def _release_stale_slot_bindings_for_maintenance(slot_id: int) -> str:
+    """
+    Giải phóng các đặt chỗ (SlotReservation) hoặc phiên đỗ xe bị kẹt (VehicleEntryExitLog)
+    còn gắn với ô đỗ khi quản lý kết thúc bảo trì (MAINTENANCE -> AVAILABLE).
+    Nếu ô vẫn còn vé định kỳ (Ticket) đang hiệu lực, trả về 'RESERVED' để giữ nguyên vé của khách
+    và tuân thủ trigger DB; ngược lại trả về 'AVAILABLE'.
+    """
+    now = timezone.now()
+    SlotReservation.objects.filter(
+        slot_id=slot_id,
+        status="ACTIVE",
+        deleted_at__isnull=True,
+    ).update(status="CANCELLED")
+
+    VehicleEntryExitLog.objects.filter(
+        slot_id=slot_id,
+        exit_time__isnull=True,
+    ).update(slot_id=None)
+
+    has_active_ticket = Ticket.objects.filter(
+        slot_id=slot_id,
+        deleted_at__isnull=True,
+        status__in=["ACTIVE", "RENEWING"],
+        effective_from__lte=now,
+        effective_to__gt=now,
+    ).exists()
+
+    return "RESERVED" if has_active_ticket else "AVAILABLE"
+
+
 def update_parking_slot(
     slot_id: int,
     data: dict[str, Any],
@@ -284,6 +389,7 @@ def update_parking_slot(
                 )
 
             # 3. Gán các giá trị mới
+            previous_status = current_slot.status
             if "code" in data:
                 current_slot.code = target_code
             if "zone_id" in data:
@@ -291,7 +397,11 @@ def update_parking_slot(
             if "slot_kind" in data:
                 current_slot.slot_kind = data["slot_kind"]
             if "status" in data:
-                current_slot.status = data["status"]
+                new_status = data["status"]
+                _validate_slot_status_transition(current_slot, new_status)
+                if previous_status == "MAINTENANCE" and new_status == "AVAILABLE":
+                    new_status = _release_stale_slot_bindings_for_maintenance(current_slot.id)
+                current_slot.status = new_status
             if "map_row" in data:
                 current_slot.map_row = data["map_row"]
             if "map_col" in data:

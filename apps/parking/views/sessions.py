@@ -956,10 +956,13 @@ class SessionDetailView(APIView):
 
         # Sau khi session đã liên kết slot và lưu vào DB, trigger DB hoặc logic cập nhật slot status
         if "slot_id" in validated_data:
-            if session.slot and session.exit_time is None:
-                if session.slot.status != "OCCUPIED":
-                    session.slot.status = "OCCUPIED"
-                    session.slot.save(update_fields=["status"])
+            if (
+                session.slot
+                and session.exit_time is None
+                and session.slot.status != "OCCUPIED"
+            ):
+                session.slot.status = "OCCUPIED"
+                session.slot.save(update_fields=["status"])
 
             # Nếu đổi từ ô cũ sang ô mới, giải phóng ô cũ nếu không còn phiên nào khác
             if old_slot and (slot_id is None or old_slot.id != slot_id):

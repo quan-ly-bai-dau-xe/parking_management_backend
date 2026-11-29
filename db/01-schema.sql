@@ -1966,12 +1966,6 @@ BEGIN
           AND l.exit_time IS NULL
     ) INTO v_has_open_session;
 
-    IF NEW.status = 'OCCUPIED' AND NOT v_has_open_session THEN
-        RAISE EXCEPTION 'Không thể chuyển vị trí sang trạng thái đang có xe khi không có phiên đỗ xe đang mở.'
-            USING ERRCODE = 'check_violation',
-                  HINT = 'OCCUPIED status only follows an open session (TL-03, OQ-81).';
-    END IF;
-
     IF NEW.status IN ('MAINTENANCE', 'RESERVED') AND v_has_open_session THEN
         RAISE EXCEPTION 'Không thể chuyển trạng thái vị trí khi đang có xe đỗ trong ô.'
             USING ERRCODE = 'check_violation',

@@ -32,6 +32,8 @@ from apps.parking.serializers.sessions import (
 )
 from apps.parking.serializers.slots import (
     ParkingSlotUpdateSerializer,
+)
+from apps.parking.serializers.slots import (
     SlotItemSerializer as ParkingSlotSerializer,
 )
 

@@ -193,17 +193,6 @@ class SessionDetailSerializer(serializers.ModelSerializer):
     def get_exit_gate_name(self, obj: VehicleEntryExitLog) -> str | None:
         return obj.exit_gate.name if obj.exit_gate else None
 
-    def get_exit_handled_by_name(self, obj: VehicleEntryExitLog) -> str | None:
-        return obj.exit_handled_by.full_name if obj.exit_handled_by else None
-
-    def get_exit_handled_by_code(self, obj: VehicleEntryExitLog) -> str | None:
-        return obj.exit_handled_by.code if obj.exit_handled_by else None
-
-    def get_exit_handled_by_position(self, obj: VehicleEntryExitLog) -> str | None:
-        if obj.exit_handled_by and obj.exit_handled_by.position:
-            return obj.exit_handled_by.position.name
-        return None
-
     def get_entry_handled_by_name(self, obj: VehicleEntryExitLog) -> str | None:
         return obj.entry_handled_by.full_name if obj.entry_handled_by else None
 
