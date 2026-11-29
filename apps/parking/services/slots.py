@@ -12,6 +12,7 @@ from typing import Any
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.audit.models import ActivityLog
 from apps.core.exceptions import BusinessAPIException
 from apps.core.messages import get_prop_message
 from apps.parking.models import (
@@ -418,6 +419,23 @@ def update_parking_slot(
                 current_slot.notes = data["notes"]
 
             current_slot.save()
+
+            if "status" in data and current_slot.status != previous_status:
+                raw_reason = data.get("reason")
+                clean_reason = raw_reason.strip() if isinstance(raw_reason, str) else ""
+                log_message = (
+                    f"Đổi trạng thái ô {current_slot.code}: "
+                    f"{previous_status} -> {current_slot.status}"
+                )
+                if clean_reason:
+                    log_message = f"{log_message} | Lý do: {clean_reason}"
+                ActivityLog.objects.create(
+                    actor_account_id=actor_id,
+                    action="SLOT_STATUS_OVERRIDE",
+                    entity_type="PARKING_SLOT",
+                    entity_id=current_slot.id,
+                    message=log_message,
+                )
 
             # 4. Cập nhật danh sách loại phương tiện nếu được truyền
             if "allowed_vehicle_type_ids" in data:

@@ -39,7 +39,7 @@ ON CONFLICT (code) WHERE deleted_at IS NULL DO NOTHING;
 INSERT INTO vehicle_type (code, name, description)
 VALUES
     ('CAR', 'Ô tô', 'Standard passenger automobile ("Ô tô" on Quản lý xe — Smart Mobility.png, TL-09, TL-20)'),
-    ('EV', 'Xe điện', 'Electric passenger automobile ("Xe điện" / ô tô điện on Quản lý xe — Smart Mobility.png, TL-09, TL-20)')
+    ('EV', 'Ô tô điện', 'Electric passenger automobile ("Ô tô điện" on Quản lý xe — Smart Mobility.png, TL-09, TL-20)')
 ON CONFLICT (code) WHERE deleted_at IS NULL DO NOTHING;
 
 -- ----------------------------------------------------------------------------

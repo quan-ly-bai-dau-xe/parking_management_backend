@@ -249,6 +249,9 @@ class SlotItemSerializer(serializers.Serializer):
         tkt = self._get_active_ticket(obj)
         if tkt and tkt.customer:
             return getattr(tkt.customer, "full_name", None)
+        session = self._get_open_session(obj)
+        if session and session.vehicle and session.vehicle.customer:
+            return getattr(session.vehicle.customer, "full_name", None)
         return None
 
     def get_reserved_phone(self, obj: ParkingSlot) -> str | None:
@@ -258,6 +261,12 @@ class SlotItemSerializer(serializers.Serializer):
                 return rsv.reserved_phone
             if rsv.customer:
                 return getattr(rsv.customer, "phone", None)
+        tkt = self._get_active_ticket(obj)
+        if tkt and tkt.customer:
+            return getattr(tkt.customer, "phone", None)
+        session = self._get_open_session(obj)
+        if session and session.vehicle and session.vehicle.customer:
+            return getattr(session.vehicle.customer, "phone", None)
         return None
 
     def get_reserved_time(self, obj: ParkingSlot) -> str | None:
@@ -590,6 +599,13 @@ class ParkingSlotUpdateSerializer(serializers.Serializer):
         required=False,
         allow_blank=True,
         help_text="Ghi chú về ô đỗ",
+    )
+    reason = serializers.CharField(
+        max_length=200,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text="Lý do gán/đổi trạng thái thủ công (tùy chọn)",
     )
     allowed_vehicle_type_ids = serializers.ListField(
         child=serializers.IntegerField(),

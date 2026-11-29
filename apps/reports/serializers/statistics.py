@@ -164,7 +164,7 @@ class StatisticsOccupancySerializer(serializers.Serializer):
     )
     available_slots = serializers.IntegerField(help_text="Số ô đỗ đang trống")
     reserved_slots = serializers.IntegerField(help_text="Số ô đỗ đang đặt trước")
-    charging_slots = serializers.IntegerField(help_text="Số ô đỗ đang sạc xe điện")
+    charging_slots = serializers.IntegerField(help_text="Số ô đỗ đang sạc ô tô điện")
     maintenance_slots = serializers.IntegerField(help_text="Số ô đỗ đang bảo trì")
     occupancy_rate = serializers.FloatField(
         help_text="Tỷ lệ lấp đầy (%) = occupied_slots / operational_slots * 100"

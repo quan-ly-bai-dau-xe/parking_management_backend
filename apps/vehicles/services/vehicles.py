@@ -111,7 +111,7 @@ def _translate_vehicle_db_error(exc: Exception, operation: str = "create") -> No
     if "fk_vehicle_type" in constraint_name or "fk_vehicle_type" in err_str:
         raise BusinessAPIException(
             code="PROP-GEN-P01",
-            message="Loại xe không hợp lệ (hệ thống chỉ phục vụ Ô tô và Xe điện).",
+            message="Loại xe không hợp lệ (hệ thống chỉ phục vụ Ô tô và Ô tô điện).",
             status_code=status.HTTP_400_BAD_REQUEST,
         ) from exc
 
@@ -288,7 +288,7 @@ def create_vehicle(
     if not vtype or vtype.code not in CAR_ONLY_CODES:
         raise BusinessAPIException(
             code="PROP-GEN-P01",
-            message="Loại xe không hợp lệ (hệ thống chỉ phục vụ Ô tô và Xe điện).",
+            message="Loại xe không hợp lệ (hệ thống chỉ phục vụ Ô tô và Ô tô điện).",
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -441,7 +441,7 @@ def update_vehicle(
             if not vtype or vtype.code not in CAR_ONLY_CODES:
                 raise BusinessAPIException(
                     code="PROP-GEN-P01",
-                    message="Loại xe không hợp lệ (hệ thống chỉ phục vụ Ô tô và Xe điện).",
+                    message="Loại xe không hợp lệ (hệ thống chỉ phục vụ Ô tô và Ô tô điện).",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
             current_vehicle.vehicle_type_id = vtype.id
