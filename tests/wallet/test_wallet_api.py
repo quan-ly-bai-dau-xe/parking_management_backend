@@ -169,3 +169,26 @@ def test_staff_customer_wallet_endpoints_and_audit(
         ).count()
         == 1
     )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("payment_url", "expected_sandbox"),
+    [
+        ("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html", True),
+        ("https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html", True),
+        ("https://sandbox.vnpaytest.vn.evil.example/paymentv2/vpcpay.html", False),
+        ("https://pay.vnpay.vn/vpcpay.html", False),
+    ],
+)
+def test_me_wallet_topup_channels_uses_shared_sandbox_host_rule(
+    customer_client, wallet_customer_pair, payment_url: str, expected_sandbox: bool
+):
+    with override_settings(
+        VNPAY_TMN_CODE="TESTTMN1",
+        VNPAY_HASH_SECRET="test-secret",
+        VNPAY_PAYMENT_URL=payment_url,
+    ):
+        resp = customer_client.get("/api/v1/me/wallet/")
+    assert resp.status_code == 200
+    assert resp.json()["topup_channels"]["vnpay_is_sandbox"] is expected_sandbox

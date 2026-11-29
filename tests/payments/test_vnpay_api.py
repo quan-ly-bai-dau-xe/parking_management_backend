@@ -23,9 +23,12 @@ from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
+from apps.payments.sandbox import is_vnpay_sandbox_url
+from apps.payments.services.topup import is_vnpay_sandbox
 from apps.payments.services.vnpay_client import (
     generate_signed_txn_ref,
     sign_vnpay_params,
+    verify_vnpay_signature,
 )
 from apps.wallet.models import WalletTransaction
 
@@ -52,12 +55,14 @@ def _signed_ipn_params(
     tx_status: str = "00",
     tmn_code: str = SYNTH_TMN,
     secret: str = SYNTH_SECRET,
+    bank_code: str = "NCB",
+    card_type: str = "ATM",
 ) -> dict[str, str]:
     params = {
         "vnp_Amount": str(amount_vnd * 100),
-        "vnp_BankCode": "NCB",
+        "vnp_BankCode": bank_code,
         "vnp_BankTranNo": "VNP14000001",
-        "vnp_CardType": "ATM",
+        "vnp_CardType": card_type,
         "vnp_OrderInfo": "Nap tien vi KHW",
         "vnp_PayDate": "20261123103000",
         "vnp_ResponseCode": rsp_code,
@@ -418,6 +423,50 @@ def test_vnpay_return_url_never_credits_db_and_prevents_open_redirect(
         assert r_safe["Location"].startswith("/wallet/vnpay-return?")
 
 
+@pytest.mark.django_db
+@override_settings(**SYNTH_VNPAY_SETTINGS)
+@pytest.mark.parametrize(
+    ("rsp_code", "tx_status", "expected_code"),
+    [
+        ("00", "02", "02"),
+        ("", "00", "99"),
+        ("24", "02", "24"),
+    ],
+)
+def test_vnpay_return_url_failure_code_never_reports_00(
+    anon_client,
+    wallet_customer_pair,
+    rsp_code: str,
+    tx_status: str,
+    expected_code: str,
+):
+    _, cust, wallet = wallet_customer_pair
+    txn_ref = generate_signed_txn_ref(cust.id, 75000, SYNTH_SECRET)
+    params = _signed_ipn_params(
+        txn_ref=txn_ref,
+        amount_vnd=75000,
+        rsp_code=rsp_code,
+        tx_status=tx_status,
+    )
+
+    resp = anon_client.get("/api/v1/payments/vnpay/return/", params)
+    assert resp.status_code == 302
+    parsed_loc = urllib.parse.urlparse(resp["Location"])
+    qs = urllib.parse.parse_qs(parsed_loc.query)
+    assert parsed_loc.path == "/wallet/vnpay-return"
+    assert qs["status"] == ["failed"]
+    assert qs["txn_ref"] == [txn_ref]
+    assert qs["code"] == [expected_code]
+    assert qs["code"] != ["00"]
+
+    wallet.refresh_from_db()
+    assert wallet.balance == Decimal("0.00")
+    assert (
+        WalletTransaction.objects.filter(idempotency_key=f"vnpay-{txn_ref}").count()
+        == 0
+    )
+
+
 @pytest.mark.django_db(transaction=True)
 @override_settings(**SYNTH_VNPAY_SETTINGS)
 def test_vnpay_ipn_concurrent_double_hit_barrier_credits_exactly_once(
@@ -455,7 +504,39 @@ def test_vnpay_ipn_concurrent_double_hit_barrier_credits_exactly_once(
     call_command("reconcile_wallets", fail_on_mismatch=True)
 
 
-def test_production_settings_rejects_sandbox_vnpay_when_credentials_set():
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html", True),
+        ("https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html", True),
+        ("HTTPS://SANDBOX.VNPAYTEST.VN:443/paymentv2/vpcpay.html", True),
+        ("https://sandbox.vnpayment.vn./paymentv2/vpcpay.html", True),
+        ("https://pay.vnpay.vn/vpcpay.html", False),
+        ("", False),
+        (None, False),
+        ("sandbox.vnpayment.vn/paymentv2/vpcpay.html", False),
+        ("ftp://sandbox.vnpayment.vn/paymentv2/vpcpay.html", False),
+        ("https://sandbox.vnpaytest.vn.evil.example/paymentv2/vpcpay.html", False),
+        ("https://evil-sandbox.vnpayment.vn/pay", False),
+        ("https://evil.example/?next=https://sandbox.vnpayment.vn", False),
+    ],
+)
+def test_is_vnpay_sandbox_url_and_service_helper(url: str | None, expected: bool):
+    assert is_vnpay_sandbox_url(url) is expected
+    with override_settings(VNPAY_PAYMENT_URL=url or ""):
+        assert is_vnpay_sandbox() is expected
+
+
+@pytest.mark.parametrize(
+    "sandbox_url",
+    [
+        "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+        "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html",
+    ],
+)
+def test_production_settings_rejects_sandbox_vnpay_when_credentials_set(
+    sandbox_url: str,
+):
     base_env = {
         "PATH": os.environ.get("PATH", ""),
         "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
@@ -472,7 +553,7 @@ def test_production_settings_rejects_sandbox_vnpay_when_credentials_set():
         "CLOUDINARY_API_SECRET": "test-secret",
         "VNPAY_TMN_CODE": SYNTH_TMN,
         "VNPAY_HASH_SECRET": SYNTH_SECRET,
-        "VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+        "VNPAY_PAYMENT_URL": sandbox_url,
         "VNPAY_ALLOW_SANDBOX_IN_PRODUCTION": "False",
     }
     proc_fail = subprocess.run(
@@ -491,6 +572,37 @@ def test_production_settings_rejects_sandbox_vnpay_when_credentials_set():
         [sys.executable, "-c", "import config.settings.production"],
         cwd=REPO_ROOT,
         env={**base_env, "VNPAY_ALLOW_SANDBOX_IN_PRODUCTION": "True"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc_ok.returncode == 0, proc_ok.stderr
+
+
+def test_production_settings_allows_non_sandbox_vnpay_when_guard_false():
+    base_env = {
+        "PATH": os.environ.get("PATH", ""),
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+        "SECRET_KEY": "x" * 50,
+        "POSTGRES_DB": "x",
+        "POSTGRES_USER": "x",
+        "POSTGRES_PASSWORD": "x",
+        "POSTGRES_HOST": "localhost",
+        "POSTGRES_PORT": "5432",
+        "DEBUG": "False",
+        "ALLOWED_HOSTS": "localhost",
+        "CLOUDINARY_CLOUD_NAME": "test-cloud",
+        "CLOUDINARY_API_KEY": "test-key",
+        "CLOUDINARY_API_SECRET": "test-secret",
+        "VNPAY_TMN_CODE": SYNTH_TMN,
+        "VNPAY_HASH_SECRET": SYNTH_SECRET,
+        "VNPAY_PAYMENT_URL": "https://pay.vnpay.vn/vpcpay.html",
+        "VNPAY_ALLOW_SANDBOX_IN_PRODUCTION": "False",
+    }
+    proc_ok = subprocess.run(
+        [sys.executable, "-c", "import config.settings.production"],
+        cwd=REPO_ROOT,
+        env=base_env,
         capture_output=True,
         text=True,
         timeout=30,
@@ -881,3 +993,84 @@ def test_vnpay_ipn_d5_independent_encoding_vector_matrix_over_raw_http(
         tx = WalletTransaction.objects.get(idempotency_key=f"vnpay-{txn_ref}")
         assert tx.kind == "TOPUP_VNPAY", case_id
         call_command("reconcile_wallets", fail_on_mismatch=True)
+
+
+@pytest.mark.django_db
+@override_settings(**SYNTH_VNPAY_SETTINGS)
+def test_vnpay_topup_create_vnpayqr_sets_signed_vnp_bank_code(customer_client):
+    resp = customer_client.post(
+        "/api/v1/me/wallet/topups/vnpay/",
+        data={"amount": 150000, "locale": "vn", "bank_code": "VNPAYQR"},
+        format="json",
+        REMOTE_ADDR="203.0.113.25",
+    )
+    assert resp.status_code == 201
+    body = resp.json()
+    parsed_url = urllib.parse.urlparse(body["payment_url"])
+    qs = urllib.parse.parse_qs(parsed_url.query, keep_blank_values=True)
+    flat = {k: v[0] for k, v in qs.items()}
+
+    assert qs["vnp_BankCode"] == ["VNPAYQR"]
+    assert verify_vnpay_signature(flat, SYNTH_SECRET) is True
+    assert flat["vnp_SecureHash"] == _independent_vnpay_sign(
+        list(flat.items()), SYNTH_SECRET, mode="quote_plus"
+    )
+
+
+@pytest.mark.django_db
+@override_settings(**SYNTH_VNPAY_SETTINGS)
+def test_vnpay_ipn_qrcode_card_type_credits_once_and_replay_returns_02(
+    anon_client, customer_client, wallet_customer_pair
+):
+    _, _, wallet = wallet_customer_pair
+
+    create_resp = customer_client.post(
+        "/api/v1/me/wallet/topups/vnpay/",
+        data={"amount": 150000, "locale": "vn", "bank_code": "VNPAYQR"},
+        format="json",
+    )
+    assert create_resp.status_code == 201
+    txn_ref = create_resp.json()["txn_ref"]
+
+    qr_ipn_params = _signed_ipn_params(
+        txn_ref=txn_ref,
+        amount_vnd=150000,
+        rsp_code="00",
+        tx_status="00",
+        bank_code="VNPAYQR",
+        card_type="QRCODE",
+    )
+    assert qr_ipn_params["vnp_CardType"] == "QRCODE"
+    assert qr_ipn_params["vnp_SecureHash"] == _independent_vnpay_sign(
+        list(qr_ipn_params.items()), SYNTH_SECRET, mode="quote_plus"
+    )
+
+    first_resp = anon_client.get("/api/v1/payments/vnpay/ipn/", qr_ipn_params)
+    assert first_resp.status_code == 200
+    assert first_resp.json() == {"RspCode": "00", "Message": "Confirm Success"}
+
+    wallet.refresh_from_db()
+    assert wallet.balance == Decimal("150000.00")
+    tx_qs = WalletTransaction.objects.filter(idempotency_key=f"vnpay-{txn_ref}")
+    assert tx_qs.count() == 1
+    tx = tx_qs.get()
+    assert tx.kind == "TOPUP_VNPAY"
+    assert tx.amount == Decimal("150000.00")
+
+    replay_resp = anon_client.get("/api/v1/payments/vnpay/ipn/", qr_ipn_params)
+    assert replay_resp.status_code == 200
+    assert replay_resp.json() == {
+        "RspCode": "02",
+        "Message": "Order already confirmed",
+    }
+
+    wallet.refresh_from_db()
+    assert wallet.balance == Decimal("150000.00")
+    assert tx_qs.count() == 1
+
+    poll_after = customer_client.get(f"/api/v1/me/wallet/topups/vnpay/{txn_ref}/")
+    assert poll_after.status_code == 200
+    assert poll_after.json()["status"] == "CREDITED"
+    assert Decimal(poll_after.json()["balance"]) == Decimal("150000.00")
+
+    call_command("reconcile_wallets", fail_on_mismatch=True)

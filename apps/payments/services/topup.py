@@ -19,6 +19,7 @@ from rest_framework import status
 from apps.core.exceptions import BusinessAPIException
 from apps.core.messages import get_message
 from apps.customers.models import Customer
+from apps.payments.sandbox import is_vnpay_sandbox_url
 from apps.payments.services.vnpay_client import (
     build_payment_url,
     extract_vnpay_query_params,
@@ -43,9 +44,8 @@ def is_vnpay_enabled() -> bool:
 
 
 def is_vnpay_sandbox() -> bool:
-    """Returns True when VNPAY_PAYMENT_URL targets the VNPAY sandbox host."""
-    payment_url = str(getattr(settings, "VNPAY_PAYMENT_URL", "") or "").lower()
-    return "sandbox.vnpayment.vn" in payment_url
+    """Returns True when VNPAY_PAYMENT_URL targets an official VNPAY sandbox host."""
+    return is_vnpay_sandbox_url(getattr(settings, "VNPAY_PAYMENT_URL", ""))
 
 
 def _sanitize_token_field(value: str | None, fallback: str = "N/A") -> str:
@@ -309,10 +309,16 @@ def verify_vnpay_return(query_params: str | Mapping[str, str]) -> str:
                     "code": "00",
                 }
             else:
+                failure_code = "99"
+                for candidate in (rsp_code, tx_status):
+                    sanitized = _sanitize_token_field(candidate, "")
+                    if sanitized and sanitized != "00":
+                        failure_code = sanitized
+                        break
                 redirect_params = {
                     "status": "failed",
                     "txn_ref": raw_txn_ref,
-                    "code": _sanitize_token_field(rsp_code or tx_status, "99"),
+                    "code": failure_code,
                 }
 
     separator = "&" if "?" in base_target else "?"
