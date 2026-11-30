@@ -299,6 +299,29 @@ docker compose down
 - **Environment updates**: After editing `.env`, run `docker compose up -d` to apply updated environment settings without rebuilding images (`--build`).
 - **Forwarding new variables**: Any new environment variable required by the web container must be declared under `services.web.environment` in `docker-compose.yml`.
 
+#### 6. VNPAY IPN Public HTTPS Tunnel (Optional)
+
+Use the optional `tunnel` Compose profile to expose **only** `GET /api/v1/payments/vnpay/ipn/` and `GET /api/v1/payments/vnpay/return/` through an Nginx edge proxy (`tunnel-edge`) and `ngrok` when running `docker compose up` (see [ADR-0013](docs/adr/0013-vnpay-sandbox-wallet-topup.md) Section 7).
+
+1. Sign in at `https://dashboard.ngrok.com/`, copy your authtoken, and note your free static dev domain (under **Domains**).
+2. Update `.env` (keep `frontend` in `COMPOSE_PROFILES` — do **not** set `COMPOSE_PROFILES=tunnel` alone, or `frontend` will not start):
+
+```env
+COMPOSE_PROFILES=frontend,tunnel
+NGROK_AUTHTOKEN=your_ngrok_authtoken
+NGROK_DOMAIN=your-static-domain.ngrok-free.dev
+VNPAY_FRONTEND_RESULT_URL=http://localhost:5173/wallet/vnpay-return
+```
+
+   - `NGROK_DOMAIN` must be a **hostname only** (no `https://`, `http://`, or `/`): `ngrok` fails fast on startup if a scheme or `/` is present so it never disagrees with `VNPAY_RETURN_URL`.
+   - `VNPAY_RETURN_URL` automatically defaults to `https://${NGROK_DOMAIN}/api/v1/payments/vnpay/return/` when `NGROK_DOMAIN` is set (unless explicitly overridden).
+   - If `NGROK_DOMAIN` is left empty, `ngrok` assigns a random/default URL; inspect it locally at `http://127.0.0.1:4040` (bound to `127.0.0.1` only).
+3. Register `https://<NGROK_DOMAIN>/api/v1/payments/vnpay/ipn/` as the IPN URL in your VNPAY Sandbox merchant portal.
+4. Start (`docker compose up -d`), check tunnel status (`docker compose ps`, `docker compose logs ngrok`, and `curl -s http://127.0.0.1:4040/api/endpoints`), and stop safely (`docker compose down` without `-v`).
+
+- **Return error-code fallback**: When a VNPAY return callback fails (`vnp_ResponseCode != "00"` or `vnp_TransactionStatus != "00"`), `verify_vnpay_return` selects the first non-empty, non-`"00"` sanitized value between `vnp_ResponseCode` and `vnp_TransactionStatus` (defaulting to `"99"`), so `status=failed` never emits `code=00` (see [ADR-0013](docs/adr/0013-vnpay-sandbox-wallet-topup.md)).
+- **Cloudflare WARP**: Disable Cloudflare WARP on the host if `sandbox.vnpaytest.vn` fails with `ERR_CONNECTION_TIMED_OUT` during live sandbox testing.
+
 </details>
 
 ---
