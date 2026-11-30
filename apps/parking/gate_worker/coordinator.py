@@ -661,10 +661,24 @@ class GateWorkerCoordinator:
                 and slot_obj.deleted_at is None
                 and slot_obj.status in ("AVAILABLE", "RESERVED")
             ):
+                matching_reservation_id = None
+                if context.vehicle:
+                    matching_rsv = (
+                        SlotReservation.objects.filter(
+                            vehicle_id=context.vehicle.id,
+                            slot_id=slot_obj.id,
+                            status="ACTIVE",
+                            deleted_at__isnull=True,
+                        )
+                        .values_list("id", flat=True)
+                        .first()
+                    )
+                    if matching_rsv:
+                        matching_reservation_id = matching_rsv
                 return (
                     {"slot_id": slot_obj.id, "slot_code": slot_obj.code},
                     slot_obj.id,
-                    None,
+                    matching_reservation_id,
                 )
 
         now = timezone.now()
@@ -685,10 +699,10 @@ class GateWorkerCoordinator:
                     vehicle_id=context.vehicle.id,
                     slot__zone__floor__lot_id=gate.lot_id,
                     status="ACTIVE",
-                    reserved_from__lte=now,
                     reserved_until__gt=now,
                     deleted_at__isnull=True,
                 )
+                .order_by("reserved_from", "id")
                 .first()
             )
 
