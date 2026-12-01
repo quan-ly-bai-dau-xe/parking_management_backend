@@ -4,6 +4,7 @@ Authentication views for accounts app per SRS 4.1, ADR-0004, and TL-01.
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
@@ -440,15 +441,19 @@ class ForgotPasswordSMSView(APIView):
             request, phone, recaptcha_token=recaptcha_token
         )
 
+        payload = {
+            "detail": get_prop_message(
+                "PROP-4.1-P10",
+                "Mã OTP xác thực đã được gửi tới số điện thoại của bạn qua tin nhắn SMS.",
+            ),
+            "session_info": result.get("session_info") if result else None,
+            "phone": phone,
+        }
+        if settings.DEBUG and result:
+            payload["dev_otp"] = result.get("otp")
+
         return Response(
-            {
-                "detail": get_prop_message(
-                    "PROP-4.1-P10",
-                    "Mã OTP xác thực đã được gửi tới số điện thoại của bạn qua tin nhắn SMS.",
-                ),
-                "session_info": result.get("session_info") if result else None,
-                "phone": phone,
-            },
+            payload,
             status=status.HTTP_200_OK,
         )
 
@@ -553,15 +558,19 @@ class RegisterSMSRequestView(APIView):
         recaptcha_token = serializer.validated_data.get("recaptcha_token")
         result = request_register_otp(request, phone, recaptcha_token=recaptcha_token)
 
+        payload = {
+            "detail": get_prop_message(
+                "PROP-4.1-P10",
+                "Mã OTP xác thực đã được gửi tới số điện thoại của bạn qua tin nhắn SMS.",
+            ),
+            "session_info": result.get("session_info") if result else None,
+            "phone": phone,
+        }
+        if settings.DEBUG and result:
+            payload["dev_otp"] = result.get("otp")
+
         return Response(
-            {
-                "detail": get_prop_message(
-                    "PROP-4.1-P10",
-                    "Mã OTP xác thực đã được gửi tới số điện thoại của bạn qua tin nhắn SMS.",
-                ),
-                "session_info": result.get("session_info") if result else None,
-                "phone": phone,
-            },
+            payload,
             status=status.HTTP_200_OK,
         )
 

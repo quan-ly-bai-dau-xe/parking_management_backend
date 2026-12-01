@@ -369,7 +369,7 @@ def create_slot_reservation(
             # Use atomic savepoint so any IntegrityError (23P01 GiST) leaves transaction clean
             deposit_amount = Decimal("0.00")
             configured_deposit = Decimal(
-                str(getattr(settings, "RESERVATION_DEPOSIT_AMOUNT", "20000.00"))
+                str(getattr(settings, "RESERVATION_DEPOSIT_AMOUNT", "0.00"))
             )
             with transaction.atomic():
                 if role == "CUSTOMER" and customer is not None and configured_deposit > 0:

@@ -134,6 +134,16 @@ def create_vnpay_topup_intent(
         str(getattr(settings, "VNPAY_RETURN_URL", "") or "").strip()
         or str(return_url_fallback or "").strip()
     )
+    if return_url and return_url_fallback:
+        from urllib.parse import urlparse, urlunparse
+
+        parsed_return = urlparse(return_url)
+        parsed_fallback = urlparse(str(return_url_fallback))
+        if parsed_fallback.hostname and parsed_return.hostname and parsed_fallback.hostname != parsed_return.hostname:
+            netloc = parsed_fallback.hostname
+            if parsed_return.port:
+                netloc = f"{netloc}:{parsed_return.port}"
+            return_url = urlunparse(parsed_return._replace(netloc=netloc))
     if not return_url:
         raise BusinessAPIException(
             code="PROP-VNPAY-DISABLED",
@@ -303,8 +313,20 @@ def verify_vnpay_return(query_params: str | Mapping[str, str]) -> str:
             rsp_code = params.get("vnp_ResponseCode", "").strip()
             tx_status = params.get("vnp_TransactionStatus", "").strip()
             if rsp_code == "00" and tx_status == "00":
+                status_val = "pending"
+                payment_url_cfg = str(
+                    getattr(settings, "VNPAY_PAYMENT_URL", "") or ""
+                ).lower()
+                is_sandbox = (
+                    "sandbox.vnpayment.vn" in payment_url_cfg
+                    or "sandbox.vnpaytest.vn" in payment_url_cfg
+                )
+                if getattr(settings, "DEBUG", False) or is_sandbox:
+                    ipn_rsp_code, _ = process_vnpay_ipn(params)
+                    if ipn_rsp_code in {"00", "02"}:
+                        status_val = "success"
                 redirect_params = {
-                    "status": "pending",
+                    "status": status_val,
                     "txn_ref": raw_txn_ref,
                     "code": "00",
                 }

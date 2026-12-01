@@ -184,7 +184,7 @@ class SlotReservationPolicyView(APIView):
 
     def get(self, request: Request) -> Response:
         deposit_amount = float(
-            getattr(settings, "RESERVATION_DEPOSIT_AMOUNT", 20000)
+            getattr(settings, "RESERVATION_DEPOSIT_AMOUNT", 0)
         )
         cancel_cutoff_minutes = int(
             getattr(settings, "RESERVATION_CANCEL_CUTOFF_MINUTES", 30)

@@ -12,6 +12,7 @@ from django.urls import path
 
 from apps.vehicles.views.e2e_setup import E2EPeriodicVehicleSetupView
 from apps.vehicles.views.types import VehicleTypeListView
+from apps.vehicles.views.upload import VehicleImageUploadView
 from apps.vehicles.views.vehicles import (
     VehicleDetailUpdateDeleteView,
     VehicleExportView,
@@ -30,6 +31,7 @@ urlpatterns = [
     ),
     path("vehicles/summary/", VehicleSummaryView.as_view(), name="vehicle-summary"),
     path("vehicles/export/", VehicleExportView.as_view(), name="vehicle-export"),
+    path("vehicles/upload-image/", VehicleImageUploadView.as_view(), name="vehicle-upload-image"),
     path("vehicles/", VehicleListCreateView.as_view(), name="vehicle-list-create"),
     path(
         "vehicles/<int:id>/",
