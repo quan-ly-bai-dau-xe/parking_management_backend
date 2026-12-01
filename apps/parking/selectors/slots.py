@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from django.db.models import Q, QuerySet
+from django.db.models import Case, IntegerField, Q, QuerySet, Value, When
 from django.db.models.query import Prefetch
 from django.utils import timezone
 
@@ -27,6 +27,23 @@ def get_slots_base_queryset() -> QuerySet[ParkingSlot]:
     - prefetch_related các quan hệ cần thiết để phục vụ danh sách & chi tiết với O(1) queries.
     """
     now = timezone.now()
+    representative_vehicle_tickets = (
+        Ticket.objects.filter(deleted_at__isnull=True)
+        .exclude(status="CANCELLED")
+        .select_related("ticket_type")
+        .annotate(
+            representative_priority=Case(
+                When(
+                    status__in=["ACTIVE", "RENEWING"],
+                    effective_to__gt=now,
+                    then=Value(0),
+                ),
+                default=Value(1),
+                output_field=IntegerField(),
+            )
+        )
+        .order_by("representative_priority", "-effective_to", "-id")
+    )
 
     return (
         ParkingSlot.objects.filter(deleted_at__isnull=True)
@@ -42,6 +59,14 @@ def get_slots_base_queryset() -> QuerySet[ParkingSlot]:
                     "vehicle__vehicle_type",
                     "vehicle__customer",
                     "entry_gate",
+                    "ticket",
+                    "ticket__ticket_type",
+                ).prefetch_related(
+                    Prefetch(
+                        "vehicle__tickets",
+                        queryset=representative_vehicle_tickets,
+                        to_attr="prefetched_representative_tickets",
+                    )
                 ),
                 to_attr="prefetched_open_sessions",
             ),
@@ -51,7 +76,19 @@ def get_slots_base_queryset() -> QuerySet[ParkingSlot]:
                     deleted_at__isnull=True,
                     status="ACTIVE",
                     reserved_until__gt=now,
-                ).select_related("customer", "vehicle"),
+                )
+                .select_related("customer", "vehicle", "ticket_type")
+                .prefetch_related(
+                    Prefetch(
+                        "vehicle__tickets",
+                        queryset=Ticket.objects.filter(
+                            deleted_at__isnull=True,
+                            status__in=["ACTIVE", "RENEWING"],
+                            effective_to__gt=now,
+                        ).select_related("ticket_type").order_by("-effective_from", "-id"),
+                        to_attr="prefetched_active_tickets",
+                    )
+                ),
                 to_attr="prefetched_active_reservations",
             ),
             Prefetch(
@@ -157,13 +194,42 @@ def get_slots_queryset(
         if sk_clean:
             qs = qs.filter(slot_kind=sk_clean)
 
-    # 6. Tìm kiếm văn bản trên code hoặc notes
+    # 6. Tìm kiếm văn bản trên code, notes hoặc biển số xe đang đỗ/đặt chỗ/vé tháng
     if search:
         search_clean = str(search).strip()
         if search_clean:
-            qs = qs.filter(
-                Q(code__icontains=search_clean) | Q(notes__icontains=search_clean)
+            now = timezone.now()
+            search_no_dot = search_clean.replace(".", "")
+            plate_q = Q(entry_exit_logs__license_plate__icontains=search_clean) | Q(
+                entry_exit_logs__vehicle__license_plate__icontains=search_clean
             )
+            res_plate_q = Q(reservations__vehicle__license_plate__icontains=search_clean)
+            tkt_plate_q = Q(tickets__vehicle__license_plate__icontains=search_clean)
+            if search_no_dot != search_clean:
+                plate_q |= Q(entry_exit_logs__license_plate__icontains=search_no_dot) | Q(
+                    entry_exit_logs__vehicle__license_plate__icontains=search_no_dot
+                )
+                res_plate_q |= Q(reservations__vehicle__license_plate__icontains=search_no_dot)
+                tkt_plate_q |= Q(tickets__vehicle__license_plate__icontains=search_no_dot)
+
+            qs = qs.filter(
+                Q(code__icontains=search_clean)
+                | Q(notes__icontains=search_clean)
+                | (Q(entry_exit_logs__exit_time__isnull=True) & plate_q)
+                | (
+                    Q(reservations__deleted_at__isnull=True)
+                    & Q(reservations__status="ACTIVE")
+                    & Q(reservations__reserved_until__gt=now)
+                    & res_plate_q
+                )
+                | (
+                    Q(tickets__deleted_at__isnull=True)
+                    & Q(tickets__status__in=["ACTIVE", "RENEWING"])
+                    & Q(tickets__effective_to__gt=now)
+                    & tkt_plate_q
+                )
+            )
+            requires_distinct = True
 
     if requires_distinct:
         qs = qs.distinct()

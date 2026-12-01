@@ -413,63 +413,9 @@ def cancel_my_ticket(customer: Customer, lookup: str | int) -> Ticket:
     Customer ticket cancellation endpoint guard per ADR-0012 / TL-102.
     Paid tickets cannot be self-cancelled or silently refunded.
     """
-    lookup_str = str(lookup).strip()
-    with transaction.atomic():
-        qs = Ticket.objects.select_for_update().filter(
-            customer_id=customer.id,
-            deleted_at__isnull=True,
-        )
-        if lookup_str.isdigit():
-            ticket = qs.filter(id=int(lookup_str)).first()
-        else:
-            ticket = qs.filter(code__iexact=lookup_str).first()
+    from apps.tickets.services.tickets import cancel_ticket
 
-        if not ticket:
-            raise BusinessAPIException(
-                code="PROP-4.6.4-P05",
-                message=get_message("PROP-4.6.4-P05"),
-                status_code=status.HTTP_404_NOT_FOUND,
-            )
-
-        if ticket.status == "CANCELLED":
-            raise BusinessAPIException(
-                code="PROP-4.6.4-P07",
-                message=get_message("PROP-4.6.4-P07"),
-                status_code=status.HTTP_409_CONFLICT,
-            )
-
-        now = timezone.now()
-        if ticket.status == "EXPIRED" or ticket.effective_to <= now:
-            raise BusinessAPIException(
-                code="PROP-4.6.4-P08",
-                message=get_message("PROP-4.6.4-P08"),
-                status_code=status.HTTP_409_CONFLICT,
-            )
-
-        if VehicleEntryExitLog.objects.filter(
-            Q(ticket_id=ticket.id) | Q(vehicle_id=ticket.vehicle_id),
-            exit_time__isnull=True,
-        ).exists():
-            raise BusinessAPIException(
-                code="PROP-DEL-04-OPEN-SES",
-                message=get_message("PROP-DEL-04-OPEN-SES"),
-                status_code=status.HTTP_409_CONFLICT,
-            )
-
-        if Payment.objects.filter(
-            ticket_id=ticket.id,
-            status="PAID",
-            deleted_at__isnull=True,
-        ).exists():
-            raise BusinessAPIException(
-                code="PROP-4.6.4-P06",
-                message=get_message("PROP-4.6.4-P06"),
-                status_code=status.HTTP_409_CONFLICT,
-            )
-
-        ticket.status = "CANCELLED"
-        ticket.save(update_fields=["status"])
-        return ticket
+    return cancel_ticket(lookup=lookup, customer_id=customer.id, allow_paid=False)
 
 
 def update_my_profile(customer: Customer, data: dict[str, Any]) -> Customer:

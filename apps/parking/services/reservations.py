@@ -304,6 +304,24 @@ def create_slot_reservation(
                 status_code=status.HTTP_409_CONFLICT,
             )
 
+        # Prevent the same vehicle from holding multiple overlapping active reservations
+        has_vehicle_overlap = SlotReservation.objects.filter(
+            vehicle_id=vehicle.id,
+            deleted_at__isnull=True,
+            status="ACTIVE",
+            reserved_from__lt=reserved_until,
+            reserved_until__gt=reserved_from,
+        ).exists()
+        if has_vehicle_overlap:
+            raise BusinessAPIException(
+                code="PROP-4.5.2-P06",
+                message=get_prop_message(
+                    "PROP-4.5.2-P06",
+                    "Phương tiện này đã có lịch đặt chỗ trùng với khoảng thời gian đã chọn.",
+                ),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
         # If slot is manually marked RESERVED with no underlying active reservation, block it cleanly.
         # If an active reservation exists, let PostgreSQL GiST excl_reservation_slot_time_overlap
         # decide whether [reserved_from, reserved_until) overlaps (23P01 -> 409 PROP-4.5.2-P05).
@@ -333,6 +351,20 @@ def create_slot_reservation(
         )
         notes = (data.get("notes") or "").strip() or None
 
+        ticket_type_id = data.get("ticket_type_id")
+        if ticket_type_id is not None:
+            from apps.tickets.models import TicketType
+
+            if not TicketType.objects.filter(
+                id=ticket_type_id, deleted_at__isnull=True
+            ).exists():
+                raise BusinessAPIException(
+                    code="RES-003",
+                    message="Loại vé không tồn tại hoặc đã bị xóa.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    details={"ticket_type_id": ticket_type_id},
+                )
+
         try:
             # Use atomic savepoint so any IntegrityError (23P01 GiST) leaves transaction clean
             deposit_amount = Decimal("0.00")
@@ -347,6 +379,7 @@ def create_slot_reservation(
                     slot=slot,
                     customer=customer,
                     vehicle=vehicle,
+                    ticket_type_id=data.get("ticket_type_id"),
                     reserved_name=reserved_name,
                     reserved_phone=reserved_phone,
                     reserved_from=reserved_from,

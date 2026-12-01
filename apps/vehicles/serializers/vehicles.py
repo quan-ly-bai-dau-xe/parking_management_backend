@@ -52,6 +52,7 @@ class VehicleTicketInfoSerializer(serializers.Serializer):
 
     ticket_type_code = serializers.CharField()
     ticket_type_name = serializers.CharField()
+    effective_from = serializers.DateTimeField(allow_null=True)
     type = TicketTypeNestedSerializer()
     expires_at = serializers.DateTimeField()
     state = serializers.CharField(
@@ -183,6 +184,7 @@ class VehicleListSerializer(serializers.ModelSerializer):
                 return None
             type_code = getattr(obj, "rep_ticket_type_code", None)
             type_name = getattr(obj, "rep_ticket_type_name", None)
+            effective_from = getattr(obj, "rep_ticket_effective_from", None)
             expires_at = getattr(obj, "rep_ticket_effective_to", None)
             if not expires_at or not type_code:
                 return None
@@ -194,6 +196,7 @@ class VehicleListSerializer(serializers.ModelSerializer):
                 return None
             type_code = ticket_type.code
             type_name = ticket_type.name
+            effective_from = getattr(obj, "ticket_effective_from", None)
             now = timezone.now()
             expiring_days = getattr(settings, "TICKET_EXPIRING_SOON_DAYS", 7)
             expiring_window = now + timedelta(days=expiring_days)
@@ -217,6 +220,7 @@ class VehicleListSerializer(serializers.ModelSerializer):
         return {
             "ticket_type_code": type_code,
             "ticket_type_name": type_name,
+            "effective_from": effective_from,
             "type": {
                 "code": type_code,
                 "name": type_name,

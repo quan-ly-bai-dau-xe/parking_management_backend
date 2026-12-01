@@ -8,6 +8,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from rest_framework import serializers
+from django.utils import timezone
 
 from apps.tickets.models import Ticket, TicketRenewal, TicketType
 
@@ -68,6 +69,8 @@ class TicketListSerializer(serializers.Serializer):
         return _format_slot_location(obj.slot)
 
     def get_status_display(self, obj: Ticket) -> str:
+        if obj.effective_to <= timezone.now() and obj.status in {"ACTIVE", "RENEWING"}:
+            return "Đã hết hạn"
         status_map = {
             "ACTIVE": "Đang hoạt động",
             "EXPIRED": "Đã hết hạn",

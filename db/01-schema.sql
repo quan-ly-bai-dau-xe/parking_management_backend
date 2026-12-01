@@ -1011,6 +1011,7 @@ CREATE TABLE slot_reservation (
     slot_id BIGINT NOT NULL,
     customer_id BIGINT NULL,
     vehicle_id BIGINT NULL,
+    ticket_type_id BIGINT NULL,
     reserved_name VARCHAR(100) NULL,
     reserved_phone VARCHAR(15) NULL,
     reserved_from TIMESTAMPTZ NOT NULL,
@@ -1031,6 +1032,8 @@ CREATE TABLE slot_reservation (
         REFERENCES customer (id) ON DELETE RESTRICT,
     CONSTRAINT fk_reservation_vehicle FOREIGN KEY (vehicle_id)
         REFERENCES vehicle (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_reservation_ticket_type FOREIGN KEY (ticket_type_id)
+        REFERENCES ticket_type (id) ON DELETE RESTRICT,
     CONSTRAINT fk_reservation_created_by FOREIGN KEY (created_by)
         REFERENCES employee (id) ON DELETE RESTRICT,
     CONSTRAINT fk_reservation_deleted_by FOREIGN KEY (deleted_by)

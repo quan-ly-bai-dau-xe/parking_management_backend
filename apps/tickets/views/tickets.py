@@ -30,6 +30,7 @@ from apps.tickets.serializers.tickets import (
     TicketUpdateSerializer,
 )
 from apps.tickets.services.tickets import (
+    cancel_ticket,
     create_ticket,
     delete_ticket,
     renew_ticket,
@@ -182,6 +183,29 @@ class TicketDetailUpdateDeleteView(APIView):
         res_serializer = TicketDetailSerializer(ticket)
         return Response(res_serializer.data, status=status.HTTP_200_OK)
 
+
+class TicketCancelView(APIView):
+    """API Hủy vé đỗ xe dành cho Nhân viên/Quản lý."""
+
+    permission_classes = [IsAuthenticated, IsEmployeeOrManager]
+
+    @extend_schema(
+        operation_id="tickets_cancel",
+        tags=["Tickets"],
+        summary="Hủy vé đỗ xe",
+        description="Chuyển trạng thái vé đang hoạt động sang CANCELLED và giải phóng ô đỗ liên kết.",
+        request=None,
+        responses={
+            200: TicketDetailSerializer,
+            404: OpenApiResponse(description="Không tìm thấy vé đỗ xe để hủy"),
+            409: OpenApiResponse(description="Vé đã hủy, đã hết hạn hoặc xe đang đỗ trong bãi"),
+        },
+    )
+    def post(self, request: Request, lookup: str) -> Response:
+        ticket = cancel_ticket(lookup=lookup, allow_paid=True)
+        res_serializer = TicketDetailSerializer(ticket)
+        return Response(res_serializer.data, status=status.HTTP_200_OK)
+
     @extend_schema(
         operation_id="tickets_destroy",
         tags=["Tickets"],
@@ -228,5 +252,28 @@ class TicketRenewView(APIView):
             actor_id=request.user.id if request.user.is_authenticated else None,
         )
 
+        res_serializer = TicketDetailSerializer(ticket)
+        return Response(res_serializer.data, status=status.HTTP_200_OK)
+
+
+class TicketCancelView(APIView):
+    """API Hủy vé đỗ xe dành cho Nhân viên/Quản lý."""
+
+    permission_classes = [IsAuthenticated, IsEmployeeOrManager]
+
+    @extend_schema(
+        operation_id="tickets_cancel",
+        tags=["Tickets"],
+        summary="Hủy vé đỗ xe",
+        description="Chuyển trạng thái vé đang hoạt động sang CANCELLED và giải phóng ô đỗ liên kết.",
+        request=None,
+        responses={
+            200: TicketDetailSerializer,
+            404: OpenApiResponse(description="Không tìm thấy vé đỗ xe để hủy"),
+            409: OpenApiResponse(description="Vé đã hủy, đã hết hạn hoặc xe đang đỗ trong bãi"),
+        },
+    )
+    def post(self, request: Request, lookup: str) -> Response:
+        ticket = cancel_ticket(lookup=lookup, allow_paid=True)
         res_serializer = TicketDetailSerializer(ticket)
         return Response(res_serializer.data, status=status.HTTP_200_OK)

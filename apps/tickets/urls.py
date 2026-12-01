@@ -6,6 +6,7 @@ Exposes endpoints for TicketType listing, Ticket CRUD, and Ticket Renewal.
 from django.urls import path
 
 from apps.tickets.views.tickets import (
+    TicketCancelView,
     TicketDetailUpdateDeleteView,
     TicketListCreateView,
     TicketRenewView,
@@ -24,5 +25,10 @@ urlpatterns = [
         "tickets/<str:lookup>/renew/",
         TicketRenewView.as_view(),
         name="ticket-renew",
+    ),
+    path(
+        "tickets/<str:lookup>/cancel/",
+        TicketCancelView.as_view(),
+        name="ticket-cancel",
     ),
 ]

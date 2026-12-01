@@ -140,6 +140,79 @@ def create_ticket(data: dict[str, Any], actor_id: int | None = None) -> Ticket:
     return result or ticket
 
 
+def cancel_ticket(
+    lookup: str | int,
+    *,
+    customer_id: int | None = None,
+    allow_paid: bool = False,
+) -> Ticket:
+    """
+    Shared ticket cancellation service used by both Customer self-service
+    (allow_paid=False, customer_id scoped) and Staff/Manager operations (allow_paid=True).
+    """
+    from apps.core.messages import get_message
+    from apps.parking.models import VehicleEntryExitLog
+    from apps.tickets.models import Payment
+
+    lookup_str = str(lookup).strip()
+    with transaction.atomic():
+        qs = Ticket.objects.select_for_update().filter(deleted_at__isnull=True)
+        if customer_id is not None:
+            qs = qs.filter(customer_id=customer_id)
+
+        if lookup_str.isdigit():
+            ticket = qs.filter(id=int(lookup_str)).first()
+        else:
+            ticket = qs.filter(code__iexact=lookup_str).first()
+
+        if not ticket:
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P05",
+                message=get_message("PROP-4.6.4-P05"),
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        if ticket.status == "CANCELLED":
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P07",
+                message=get_message("PROP-4.6.4-P07"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        now = timezone.now()
+        if ticket.status == "EXPIRED" or ticket.effective_to <= now:
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P08",
+                message=get_message("PROP-4.6.4-P08"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        if VehicleEntryExitLog.objects.filter(
+            Q(ticket_id=ticket.id) | Q(vehicle_id=ticket.vehicle_id),
+            exit_time__isnull=True,
+        ).exists():
+            raise BusinessAPIException(
+                code="PROP-DEL-04-OPEN-SES",
+                message=get_message("PROP-DEL-04-OPEN-SES"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        if not allow_paid and Payment.objects.filter(
+            ticket_id=ticket.id,
+            status="PAID",
+            deleted_at__isnull=True,
+        ).exists():
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P06",
+                message=get_message("PROP-4.6.4-P06"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        ticket.status = "CANCELLED"
+        ticket.save(update_fields=["status"])
+        return ticket
+
+
 def update_ticket(
     lookup: str | int,
     data: dict[str, Any],
@@ -265,6 +338,79 @@ def update_ticket(
 
     result = get_ticket_by_id(ticket.id)
     return result or ticket
+
+
+def cancel_ticket(
+    lookup: str | int,
+    *,
+    customer_id: int | None = None,
+    allow_paid: bool = False,
+) -> Ticket:
+    """
+    Shared ticket cancellation service used by both Customer self-service
+    (allow_paid=False, customer_id scoped) and Staff/Manager operations (allow_paid=True).
+    """
+    from apps.core.messages import get_message
+    from apps.parking.models import VehicleEntryExitLog
+    from apps.tickets.models import Payment
+
+    lookup_str = str(lookup).strip()
+    with transaction.atomic():
+        qs = Ticket.objects.select_for_update().filter(deleted_at__isnull=True)
+        if customer_id is not None:
+            qs = qs.filter(customer_id=customer_id)
+
+        if lookup_str.isdigit():
+            ticket = qs.filter(id=int(lookup_str)).first()
+        else:
+            ticket = qs.filter(code__iexact=lookup_str).first()
+
+        if not ticket:
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P05",
+                message=get_message("PROP-4.6.4-P05"),
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        if ticket.status == "CANCELLED":
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P07",
+                message=get_message("PROP-4.6.4-P07"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        now = timezone.now()
+        if ticket.status == "EXPIRED" or ticket.effective_to <= now:
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P08",
+                message=get_message("PROP-4.6.4-P08"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        if VehicleEntryExitLog.objects.filter(
+            Q(ticket_id=ticket.id) | Q(vehicle_id=ticket.vehicle_id),
+            exit_time__isnull=True,
+        ).exists():
+            raise BusinessAPIException(
+                code="PROP-DEL-04-OPEN-SES",
+                message=get_message("PROP-DEL-04-OPEN-SES"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        if not allow_paid and Payment.objects.filter(
+            ticket_id=ticket.id,
+            status="PAID",
+            deleted_at__isnull=True,
+        ).exists():
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P06",
+                message=get_message("PROP-4.6.4-P06"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        ticket.status = "CANCELLED"
+        ticket.save(update_fields=["status"])
+        return ticket
 
 
 def delete_ticket(
@@ -435,3 +581,76 @@ def renew_ticket(
 
     result = get_ticket_by_id(ticket.id)
     return result or ticket
+
+
+def cancel_ticket(
+    lookup: str | int,
+    *,
+    customer_id: int | None = None,
+    allow_paid: bool = False,
+) -> Ticket:
+    """
+    Shared ticket cancellation service used by both Customer self-service
+    (allow_paid=False, customer_id scoped) and Staff/Manager operations (allow_paid=True).
+    """
+    from apps.core.messages import get_message
+    from apps.parking.models import VehicleEntryExitLog
+    from apps.tickets.models import Payment
+
+    lookup_str = str(lookup).strip()
+    with transaction.atomic():
+        qs = Ticket.objects.select_for_update().filter(deleted_at__isnull=True)
+        if customer_id is not None:
+            qs = qs.filter(customer_id=customer_id)
+
+        if lookup_str.isdigit():
+            ticket = qs.filter(id=int(lookup_str)).first()
+        else:
+            ticket = qs.filter(code__iexact=lookup_str).first()
+
+        if not ticket:
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P05",
+                message=get_message("PROP-4.6.4-P05"),
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        if ticket.status == "CANCELLED":
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P07",
+                message=get_message("PROP-4.6.4-P07"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        now = timezone.now()
+        if ticket.status == "EXPIRED" or ticket.effective_to <= now:
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P08",
+                message=get_message("PROP-4.6.4-P08"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        if VehicleEntryExitLog.objects.filter(
+            Q(ticket_id=ticket.id) | Q(vehicle_id=ticket.vehicle_id),
+            exit_time__isnull=True,
+        ).exists():
+            raise BusinessAPIException(
+                code="PROP-DEL-04-OPEN-SES",
+                message=get_message("PROP-DEL-04-OPEN-SES"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        if not allow_paid and Payment.objects.filter(
+            ticket_id=ticket.id,
+            status="PAID",
+            deleted_at__isnull=True,
+        ).exists():
+            raise BusinessAPIException(
+                code="PROP-4.6.4-P06",
+                message=get_message("PROP-4.6.4-P06"),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        ticket.status = "CANCELLED"
+        ticket.save(update_fields=["status"])
+        return ticket

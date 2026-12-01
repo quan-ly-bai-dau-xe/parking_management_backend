@@ -258,6 +258,7 @@ def test_me_ticket_purchase_atomic_rollback_and_cancel_policy(me_customer):
         code="MONTHLY", deleted_at__isnull=True
     ).first()
     assert vtype and tt_monthly
+    purchase_price = tt_monthly.default_price
 
     plate = f"51K-{uuid.uuid4().int % 900 + 100}.{uuid.uuid4().int % 90 + 10}"
     v_resp = client.post(
@@ -272,7 +273,7 @@ def test_me_ticket_purchase_atomic_rollback_and_cancel_policy(me_customer):
     assert v_resp.status_code == 201
     v_code = v_resp.json()["code"]
 
-    # 1. Insufficient balance (0 < 500,000) -> 409 and full atomic rollback
+    # 1. Insufficient balance -> 409 and full atomic rollback
     tickets_before = Ticket.objects.count()
     payments_before = Payment.objects.count()
     fail_resp = client.post(
@@ -292,7 +293,7 @@ def test_me_ticket_purchase_atomic_rollback_and_cancel_policy(me_customer):
     # 2. Top up exact amount and purchase atomically
     credit_wallet(
         wallet_id=wallet.id,
-        amount=tt_monthly.default_price,
+        amount=purchase_price,
         kind="TOPUP_VIETQR",
         idempotency_key=f"fund-{uuid.uuid4().hex}",
     )
@@ -309,7 +310,13 @@ def test_me_ticket_purchase_atomic_rollback_and_cancel_policy(me_customer):
     assert ok_resp.status_code == 201
     t_data = ok_resp.json()["ticket"]
     t_code = t_data["code"]
-    assert Decimal(t_data["price"]) == tt_monthly.default_price
+    assert Decimal(t_data["price"]) == purchase_price
+
+    # Changing the catalogue price must not change the price already locked on the ticket.
+    tt_monthly.default_price = purchase_price + Decimal("100000.00")
+    tt_monthly.save(update_fields=["default_price"])
+    ticket = Ticket.objects.get(id=t_data["id"])
+    assert ticket.price == purchase_price
 
     wallet.refresh_from_db()
     assert wallet.balance == Decimal("0.00")

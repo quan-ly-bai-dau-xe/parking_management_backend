@@ -381,6 +381,58 @@ def test_fee_preview_expired_ticket_charges_normal_fee(auth_employee, in_gate):
     assert Decimal(str(data["fee_amount"])) == Decimal("30000.00")
 
 
+def test_fee_preview_ticket_expires_while_vehicle_is_parked(auth_employee, in_gate):
+    """A fixed ticket expiring during an open parking session does not waive all fees."""
+    now = timezone.now()
+    vtype = VehicleType.objects.first()
+    ttype = TicketType.objects.first()
+    cust = Customer.objects.filter(deleted_at__isnull=True).first()
+    veh = Vehicle.objects.create(
+        code=f"XE{uuid.uuid4().hex[:4].upper()}",
+        license_plate="51K-CROSSEXP",
+        model_name="Vios",
+        vehicle_type=vtype,
+        customer=cust,
+    )
+    slot = ParkingSlot.objects.first()
+    expired_ticket = Ticket.objects.create(
+        code=f"VT{uuid.uuid4().hex[:4].upper()}",
+        ticket_type=ttype,
+        vehicle=veh,
+        customer=cust,
+        slot=slot,
+        price=Decimal("500000.00"),
+        status="ACTIVE",
+        effective_from=now - timedelta(days=30),
+        # One second past effective_to is already outside the ticket window.
+        effective_to=now - timedelta(seconds=1),
+    )
+    session = VehicleEntryExitLog.objects.create(
+        session_code="#PK-TEST-PREVIEW-CROSS-EXPIRY",
+        license_plate=veh.license_plate,
+        license_plate_norm=veh.license_plate_norm,
+        vehicle=veh,
+        ticket=expired_ticket,
+        entry_time=now - timedelta(hours=3),
+        entry_gate=in_gate,
+        recognition_source="AI",
+        review_status="AUTO",
+    )
+
+    client = APIClient()
+    client.force_authenticate(user=auth_employee)
+    resp = client.get(
+        f"/api/v1/parking/sessions/fee-preview/?license_plate={session.license_plate}"
+    )
+
+    assert resp.status_code == status.HTTP_200_OK
+    data = resp.data
+    assert data["has_active_ticket"] is False
+    assert data["is_exempt"] is False
+    assert data["ticket_code"] is None
+    assert Decimal(str(data["fee_amount"])) > Decimal("0.00")
+
+
 def test_fee_preview_multiple_closed_sessions_no_open_session(
     auth_employee, in_gate, out_gate
 ):

@@ -680,3 +680,52 @@ class TestWP5SlotReservationsAndGiST:
             emp_client.get("/api/v1/me/parking-slots/").status_code
             == status.HTTP_403_FORBIDDEN
         )
+
+    def test_same_vehicle_cannot_reserve_overlapping_slots(self):
+        slot_car_2 = ParkingSlot.objects.create(
+            zone=self.zone,
+            code=f"R2-{uuid.uuid4().hex[:4].upper()}",
+            slot_kind="STANDARD",
+            status="AVAILABLE",
+        )
+        SlotAllowedVehicleType.objects.get_or_create(
+            slot=slot_car_2, vehicle_type=self.vtype_car
+        )
+
+        c1_client = APIClient()
+        c1_client.force_authenticate(user=self.acct_c1)
+
+        now = timezone.now()
+        payload = {
+            "vehicle_id": self.veh1.id,
+            "reserved_from": (now + timedelta(hours=1)).isoformat(),
+            "reserved_until": (now + timedelta(hours=3)).isoformat(),
+        }
+
+        res1 = c1_client.post(
+            f"/api/v1/parking/slots/{self.slot_car.id}/reserve/",
+            payload,
+            format="json",
+        )
+        assert res1.status_code == status.HTTP_201_CREATED
+
+        # Same vehicle, different slot, overlapping time -> 409 Conflict
+        res2 = c1_client.post(
+            f"/api/v1/parking/slots/{slot_car_2.id}/reserve/",
+            payload,
+            format="json",
+        )
+        assert res2.status_code == status.HTTP_409_CONFLICT
+        assert res2.json()["error"]["code"] == "PROP-4.5.2-P06"
+
+        # Same vehicle, different slot, non-overlapping time -> 201 Created
+        res3 = c1_client.post(
+            f"/api/v1/parking/slots/{slot_car_2.id}/reserve/",
+            {
+                "vehicle_id": self.veh1.id,
+                "reserved_from": (now + timedelta(hours=4)).isoformat(),
+                "reserved_until": (now + timedelta(hours=6)).isoformat(),
+            },
+            format="json",
+        )
+        assert res3.status_code == status.HTTP_201_CREATED

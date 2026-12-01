@@ -63,14 +63,19 @@ def get_tickets_queryset(
     qs = get_tickets_base_queryset()
 
     if search:
+        import re
         search_val = search.strip()
-        qs = qs.filter(
+        norm_search = re.sub(r"[^A-Za-z0-9]", "", search_val).upper()
+        search_q = (
             Q(code__icontains=search_val)
             | Q(vehicle__license_plate__icontains=search_val)
             | Q(customer__full_name__icontains=search_val)
             | Q(customer__phone__icontains=search_val)
             | Q(customer__code__icontains=search_val)
         )
+        if norm_search:
+            search_q |= Q(vehicle__license_plate_norm__icontains=norm_search)
+        qs = qs.filter(search_q)
 
     if status and str(status).strip().upper() != "ALL":
         qs = qs.filter(status=str(status).strip().upper())

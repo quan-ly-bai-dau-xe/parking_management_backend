@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from django.db.models import Prefetch
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
@@ -15,8 +16,15 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.exceptions import BusinessAPIException
 from apps.core.permissions import IsEmployeeOrManager
-from apps.parking.models import ParkingFloor, ParkingSlot, ParkingZone
+from apps.parking.models import (
+    ParkingFloor,
+    ParkingSlot,
+    ParkingZone,
+    SlotReservation,
+    VehicleEntryExitLog,
+)
 
 
 class StructureSlotSerializer(serializers.Serializer):
@@ -30,6 +38,9 @@ class StructureSlotSerializer(serializers.Serializer):
     is_occupied = serializers.BooleanField(help_text="Có xe đỗ hay không")
     row = serializers.CharField(help_text="Dãy đỗ (A, B, C...)")
     label = serializers.CharField(help_text="Nhãn hiển thị")  # type: ignore[assignment]
+    active_reservation = serializers.DictField(allow_null=True)
+    open_session = serializers.DictField(allow_null=True)
+    license_plate = serializers.CharField(allow_null=True, allow_blank=True)
 
 
 class StructureZoneSerializer(serializers.Serializer):
@@ -52,6 +63,68 @@ class StructureFloorSerializer(serializers.Serializer):
     zones = StructureZoneSerializer(many=True)
 
 
+def _serialize_reservation(slot: ParkingSlot) -> dict[str, Any] | None:
+    reservations = getattr(slot, "structure_active_reservations", [])
+    reservation = reservations[0] if reservations else None
+    if not reservation:
+        return None
+
+    ticket_type = getattr(reservation, "ticket_type", None)
+    return {
+        "id": reservation.id,
+        "code": reservation.code,
+        "reserved_name": reservation.reserved_name,
+        "reserved_phone": reservation.reserved_phone,
+        "reserved_from": reservation.reserved_from.isoformat(),
+        "reserved_until": reservation.reserved_until.isoformat(),
+        "status": reservation.status,
+        "vehicle_id": reservation.vehicle_id,
+        "license_plate": getattr(reservation.vehicle, "license_plate", None),
+        "ticket_type_id": reservation.ticket_type_id,
+        "ticket_type_code": ticket_type.code if ticket_type else None,
+        "ticket_type_name": ticket_type.name if ticket_type else None,
+        "ticket_type_duration_days": ticket_type.duration_days if ticket_type else None,
+    }
+
+
+def _serialize_session(slot: ParkingSlot) -> dict[str, Any] | None:
+    sessions = getattr(slot, "structure_open_sessions", [])
+    session = sessions[0] if sessions else None
+    if not session:
+        return None
+    ticket = getattr(session, "ticket", None)
+    ticket_type = getattr(ticket, "ticket_type", None) if ticket else None
+    ticket_status = (
+        "EXPIRED"
+        if ticket and ticket.effective_to and ticket.effective_to <= timezone.now()
+        else (ticket.status if ticket else None)
+    )
+    return {
+        "id": session.id,
+        "session_code": session.session_code,
+        "entry_time": session.entry_time.isoformat(),
+        "vehicle_id": session.vehicle_id,
+        "license_plate": session.license_plate,
+        "ticket_id": session.ticket_id,
+        "ticket_type": ticket_type.code if ticket_type else None,
+        "ticket_type_name": ticket_type.name if ticket_type else None,
+        "ticket_status": ticket_status,
+        "ticket_effective_to": (
+            ticket.effective_to.isoformat()
+            if ticket and ticket.effective_to
+            else None
+        ),
+    }
+
+
+def _get_slot_plate(slot: ParkingSlot) -> str | None:
+    session = _serialize_session(slot)
+    if session:
+        return session["license_plate"]
+    reservation = _serialize_reservation(slot)
+    return reservation["license_plate"] if reservation else None
+
+
 def build_parking_structure_data() -> list[dict[str, Any]]:
     """Build hierarchical 3-level parking layout: Floor -> Zones -> Slots."""
     floors = (
@@ -65,9 +138,26 @@ def build_parking_structure_data() -> list[dict[str, Any]]:
             ),
             Prefetch(
                 "zones__slots",
-                queryset=ParkingSlot.objects.filter(deleted_at__isnull=True).order_by(
-                    "code", "id"
-                ),
+                queryset=ParkingSlot.objects.filter(deleted_at__isnull=True)
+                .prefetch_related(
+                    Prefetch(
+                        "reservations",
+                        queryset=SlotReservation.objects.filter(
+                            deleted_at__isnull=True,
+                            status="ACTIVE",
+                            reserved_until__gt=timezone.now(),
+                        ).select_related("customer", "vehicle", "ticket_type").order_by("reserved_until"),
+                        to_attr="structure_active_reservations",
+                    ),
+                    Prefetch(
+                        "entry_exit_logs",
+                        queryset=VehicleEntryExitLog.objects.filter(
+                            exit_time__isnull=True,
+                        ).select_related("vehicle", "ticket", "ticket__ticket_type").order_by("-entry_time"),
+                        to_attr="structure_open_sessions",
+                    ),
+                )
+                .order_by("code", "id"),
             ),
         )
         .order_by("sort_order", "id")
@@ -110,6 +200,9 @@ def build_parking_structure_data() -> list[dict[str, Any]]:
                         "is_occupied": slot.status == "OCCUPIED",
                         "row": slot.code[0] if slot.code else "A",
                         "label": f"{zone.code}-{slot.code}",
+                        "active_reservation": _serialize_reservation(slot),
+                        "open_session": _serialize_session(slot),
+                        "license_plate": _get_slot_plate(slot),
                     }
                 )
             floor_dict["zones"].append(zone_dict)

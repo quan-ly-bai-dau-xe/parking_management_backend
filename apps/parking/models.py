@@ -198,6 +198,11 @@ class SlotReservation(SoftDeleteModel):
         blank=True,
         related_name="reservations",
     )
+    ticket_type = models.ForeignKey(
+        "tickets.TicketType", on_delete=models.DO_NOTHING,
+        db_constraint=False, db_column="ticket_type_id",
+        null=True, blank=True, related_name="slot_reservations",
+    )
     reserved_name = models.CharField(max_length=100, null=True, blank=True)
     reserved_phone = models.CharField(max_length=15, null=True, blank=True)
     reserved_from = models.DateTimeField()

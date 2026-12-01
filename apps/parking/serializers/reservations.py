@@ -15,6 +15,7 @@ class SlotReservationCreateSerializer(serializers.Serializer):
     """Input payload for creating a slot reservation."""
 
     vehicle_id = serializers.IntegerField(required=False, allow_null=True)
+    ticket_type_id = serializers.IntegerField(required=False, allow_null=True)
     license_plate = serializers.CharField(
         required=False, allow_blank=True, allow_null=True, max_length=20
     )
@@ -55,6 +56,8 @@ class SlotReservationSerializer(serializers.Serializer):
     zone_code = serializers.SerializerMethodField()
     floor_code = serializers.SerializerMethodField()
     vehicle_id = serializers.IntegerField(allow_null=True)
+    ticket_type_id = serializers.IntegerField(allow_null=True)
+    ticket_type_name = serializers.SerializerMethodField()
     license_plate = serializers.SerializerMethodField()
     vehicle_type_code = serializers.SerializerMethodField()
     customer_id = serializers.IntegerField(allow_null=True)
@@ -88,6 +91,9 @@ class SlotReservationSerializer(serializers.Serializer):
         if obj.vehicle and obj.vehicle.vehicle_type:
             return obj.vehicle.vehicle_type.code
         return None
+
+    def get_ticket_type_name(self, obj: SlotReservation) -> str | None:
+        return obj.ticket_type.name if obj.ticket_type else None
 
     def get_customer_name(self, obj: SlotReservation) -> str | None:
         if obj.customer:

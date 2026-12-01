@@ -112,6 +112,7 @@ def test_auto_renewal_extends_subscription_and_debits_wallet(code):
     acct, _, ticket, wallet, ttype = _setup_ticket_and_wallet(
         suffix, code, eff_to, wallet_balance=Decimal("10000000.00")
     )
+    renewal_price = ttype.default_price
     assert ticket.status == "ACTIVE"
     assert wallet is not None
 
@@ -123,22 +124,22 @@ def test_auto_renewal_extends_subscription_and_debits_wallet(code):
     wallet.refresh_from_db()
     assert ticket.status == "ACTIVE"
     assert ticket.effective_to == eff_to + timedelta(days=ttype.duration_days)
-    assert wallet.balance == Decimal("10000000.00") - ttype.default_price
+    assert wallet.balance == Decimal("10000000.00") - renewal_price
 
     renewal = TicketRenewal.objects.get(ticket=ticket)
     assert renewal.renewed_by is None
-    assert renewal.additional_price == ttype.default_price
+    assert renewal.additional_price == renewal_price
     assert renewal.new_effective_to == ticket.effective_to
 
     payment = Payment.objects.get(renewal=renewal)
     assert payment.method == "WALLET"
     assert payment.status == "PAID"
-    assert payment.amount == ttype.default_price
+    assert payment.amount == renewal_price
 
     tx = WalletTransaction.objects.get(wallet=wallet, reference_type="TICKET_RENEWAL")
     assert tx.kind == "TICKET_RENEWAL"
     assert tx.transaction_type == "DEBIT"
-    assert tx.amount == -ttype.default_price
+    assert tx.amount == -renewal_price
     assert tx.reference_id == renewal.id
 
     notif = Notification.objects.get(
@@ -150,7 +151,7 @@ def test_auto_renewal_extends_subscription_and_debits_wallet(code):
     summary2 = process_ticket_auto_renewals(now=now)
     assert summary2["renewed"] == 0
     wallet.refresh_from_db()
-    assert wallet.balance == Decimal("10000000.00") - ttype.default_price
+    assert wallet.balance == Decimal("10000000.00") - renewal_price
     assert TicketRenewal.objects.filter(ticket=ticket).count() == 1
 
     call_command("reconcile_wallets", "--fail-on-mismatch")
