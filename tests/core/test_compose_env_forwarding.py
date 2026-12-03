@@ -74,6 +74,15 @@ UNFORWARDED_ALLOWLIST: dict[str, str] = {
     "GUNICORN_GRACEFUL_TIMEOUT": "Internal container worker graceful-timeout tuning with in-code defaults, not documented for operators",
     "GUNICORN_KEEPALIVE": "Internal container HTTP keepalive tuning with in-code defaults, not documented for operators",
     "GUNICORN_LOG_LEVEL": "Internal container log-level tuning with in-code defaults, not documented for operators",
+    "GATE_WORKER_CONCURRENCY_LIMIT": "Forwarded to services.gate-worker.environment under the gate-worker profile rather than services.web.environment",
+    "GATE_WORKER_CONFIG_REFRESH_INTERVAL": "Forwarded to services.gate-worker.environment under the gate-worker profile rather than services.web.environment",
+    "GATE_WORKER_COOLDOWN_SECONDS": "Forwarded to services.gate-worker.environment under the gate-worker profile rather than services.web.environment",
+    "GATE_WORKER_MAX_OCR_RATE_FPS": "Forwarded to services.gate-worker.environment under the gate-worker profile rather than services.web.environment",
+    "GATE_WORKER_MOTION_MAD_THRESHOLD": "Forwarded to services.gate-worker.environment under the gate-worker profile rather than services.web.environment",
+    "GATE_WORKER_PENDING_MINUTES": "Forwarded to services.gate-worker.environment under the gate-worker profile rather than services.web.environment",
+    "GATE_WORKER_PENDING_RECHECK_SECONDS": "Forwarded to services.gate-worker.environment under the gate-worker profile rather than services.web.environment",
+    "GATE_WORKER_PENDING_SEEN_SECONDS": "Forwarded to services.gate-worker.environment under the gate-worker profile rather than services.web.environment",
+    "GATE_WORKER_STREAMS": "Forwarded to services.gate-worker.environment under the gate-worker profile rather than services.web.environment",
 }
 
 # Allowlist for keys permitted to have a hard-coded literal value in compose instead of ${KEY...} interpolation.
@@ -91,15 +100,15 @@ INTENTIONAL_DEFAULT_MISMATCH_ALLOWLIST: dict[str, str] = {
     "CLOUDINARY_CLOUD_NAME": "Compose enforces mandatory required expansion ${CLOUDINARY_CLOUD_NAME:?...} without fallback default",
     "CLOUDINARY_API_KEY": "Compose enforces mandatory required expansion ${CLOUDINARY_API_KEY:?...} without fallback default",
     "CLOUDINARY_API_SECRET": "Compose enforces mandatory required expansion ${CLOUDINARY_API_SECRET:?...} without fallback default",
+    "VNPAY_RETURN_URL": "Compose derives https://${NGROK_DOMAIN}/api/v1/payments/vnpay/return/ when NGROK_DOMAIN is set while .env.example leaves VNPAY_RETURN_URL empty",
 }
 
 # Allowlist for keys whose default value in docker-compose.yml intentionally differs from in-code defaults.
 INTENTIONAL_CODE_DEFAULT_MISMATCH_ALLOWLIST: dict[str, str] = {
-    "CORS_ALLOWED_ORIGINS": "Compose defaults to local dev origins http://localhost:3000,http://127.0.0.1:3000 while code defaults to empty list [] (deliberate local-stack convenience)",
-    "CSRF_TRUSTED_ORIGINS": "Compose defaults to local dev origins http://localhost:3000,http://127.0.0.1:3000 while code defaults to empty list [] (deliberate local-stack convenience)",
     "ALLOWED_HOSTS": "Compose defaults to 'localhost,127.0.0.1,web' for container networking while local settings default to ['localhost', '127.0.0.1', '[::1]']",
     "POSTGRES_DB": "Compose supplies the local-development default 'parking_db' (the same value as .env.example) while the code has no usable default for this key (declared with an empty-string default in base.py and read without a default in local.py, so it is required); deliberate local-stack convenience.",
     "POSTGRES_USER": "Compose supplies the local-development default 'parking_user' (the same value as .env.example) while the code has no usable default for this key (declared with an empty-string default in base.py and read without a default in local.py, so it is required); deliberate local-stack convenience.",
+    "VNPAY_RETURN_URL": "Compose derives https://${NGROK_DOMAIN}/api/v1/payments/vnpay/return/ when NGROK_DOMAIN is set while base settings default to empty string",
 }
 
 INTERPOLATION_PATTERN = re.compile(r"^\$\{([A-Za-z0-9_]+)(?::?[-?].*)?\}$")
@@ -1331,3 +1340,253 @@ def test_stale_wording_detector_synthetic() -> None:
         }
     }
     assert check_allowlist_reasons_no_stale_wording(dict_clean) == []
+
+
+NGINX_TUNNEL_EDGE_FILE = REPO_ROOT / "docker" / "nginx-tunnel-edge.conf"
+
+_SENSITIVE_LOG_VAR_RE = re.compile(
+    r"\$(?:request(?![_A-Za-z0-9])|request_uri(?![_A-Za-z0-9])|"
+    r"args(?![_A-Za-z0-9])|query_string(?![_A-Za-z0-9])|http_referer(?![_A-Za-z0-9]))"
+)
+
+
+def _strip_nginx_comments(conf_text: str) -> str:
+    return "\n".join(
+        line.split("#", 1)[0]
+        for line in conf_text.splitlines()
+        if line.split("#", 1)[0].strip()
+    )
+
+
+def validate_nginx_tunnel_edge_config(conf_text: str) -> list[str]:
+    """Pure static parser/validator for nginx tunnel-edge security, DNS, and log privacy."""
+    cleaned = _strip_nginx_comments(conf_text)
+    violations: list[str] = []
+
+    if not re.search(
+        r"\bresolver\s+127\.0\.0\.11\b[^;]*\bvalid=\d+[smh]?\b[^;]*\bipv6=off\b[^;]*;",
+        cleaned,
+    ):
+        violations.append(
+            "Missing dynamic Docker DNS resolver (expected 'resolver 127.0.0.11 valid=<time> ipv6=off;')."
+        )
+
+    proxy_targets = re.findall(r"\bproxy_pass\s+([^;\s]+)\s*;", cleaned)
+    if len(proxy_targets) < 2:
+        violations.append(
+            f"Expected at least 2 proxy_pass directives (ipn & return), found {len(proxy_targets)}."
+        )
+    for target in proxy_targets:
+        if not re.match(r"^https?://\$[A-Za-z_][A-Za-z0-9_]*(?::\d+)?", target):
+            violations.append(
+                f"proxy_pass target {target!r} uses a literal upstream host instead of a variable."
+            )
+        if "$request_uri" not in target:
+            violations.append(
+                f"proxy_pass target {target!r} must include '$request_uri' to preserve raw QUERY_STRING."
+            )
+
+    log_formats = dict(
+        re.findall(
+            r"\blog_format\s+([A-Za-z_][A-Za-z0-9_]*)\s+([\s\S]*?);",
+            cleaned,
+        )
+    )
+    access_logs = re.findall(r"\baccess_log\s+([^;]+);", cleaned)
+    if not access_logs:
+        violations.append("Missing explicit access_log directive.")
+    for access_entry in access_logs:
+        tokens = access_entry.strip().split()
+        if len(tokens) < 2:
+            violations.append(
+                f"access_log {access_entry!r} does not specify a custom privacy-safe log_format."
+            )
+            continue
+        fmt_name = tokens[1]
+        if fmt_name not in log_formats:
+            violations.append(
+                f"access_log references undefined log_format {fmt_name!r}."
+            )
+            continue
+        fmt_body = log_formats[fmt_name]
+        leaked = _SENSITIVE_LOG_VAR_RE.findall(fmt_body)
+        if leaked:
+            violations.append(
+                f"log_format {fmt_name!r} exposes query/request variables {leaked}."
+            )
+
+    return violations
+
+
+def validate_ngrok_compose_command(command_text: str) -> list[str]:
+    """Pure validator for ngrok compose startup script (--log=stdout and fail-fast NGROK_DOMAIN)."""
+    violations: list[str] = []
+    exec_lines = [
+        line.strip()
+        for line in command_text.splitlines()
+        if re.match(r"^\s*exec\s+", line)
+    ]
+    if len(exec_lines) < 2:
+        violations.append(
+            f"Expected at least 2 exec branches in ngrok command, found {len(exec_lines)}."
+        )
+    for exec_line in exec_lines:
+        if "--log=stdout" not in exec_line:
+            violations.append(
+                f"ngrok exec branch missing '--log=stdout': {exec_line!r}"
+            )
+
+    if any(
+        pat in command_text
+        for pat in ("NGROK_DOMAIN#https://", "DOMAIN#http://", "DOMAIN%/")
+    ):
+        violations.append(
+            "ngrok command must fail fast on scheme/slash instead of silently stripping NGROK_DOMAIN."
+        )
+
+    if (
+        "*://*" not in command_text
+        or "*/*" not in command_text
+        or "exit 1" not in command_text
+    ):
+        violations.append(
+            "ngrok command missing fail-fast NGROK_DOMAIN scheme/slash ('*://* | */*') check."
+        )
+
+    return violations
+
+
+def test_tunnel_services_profile_and_loopback_ports() -> None:
+    """T1/T4: tunnel-edge and ngrok belong to profile 'tunnel' with pinned tags and loopback inspector."""
+    compose_data = yaml.safe_load(COMPOSE_FILE.read_text(encoding="utf-8"))
+    services = compose_data.get("services", {})
+
+    assert "tunnel-edge" in services, "docker-compose.yml missing tunnel-edge service"
+    assert "ngrok" in services, "docker-compose.yml missing ngrok service"
+
+    edge = services["tunnel-edge"]
+    assert edge.get("profiles") == ["tunnel"]
+    assert edge.get("image") == "nginx:1.30.8-alpine"
+    assert not edge.get("ports"), "tunnel-edge must not publish host ports directly"
+    assert (
+        "./docker/nginx-tunnel-edge.conf:/etc/nginx/conf.d/default.conf:ro"
+        in edge.get("volumes", [])
+    )
+
+    ngrok_svc = services["ngrok"]
+    assert ngrok_svc.get("profiles") == ["tunnel"]
+    assert ngrok_svc.get("image") == "ngrok/ngrok:3.39.13-alpine"
+    ports = ngrok_svc.get("ports", [])
+    assert len(ports) == 1
+    assert str(ports[0]).startswith("127.0.0.1:")
+
+    command_list = ngrok_svc.get("command", [])
+    command_text = (
+        "\n".join(str(part) for part in command_list)
+        if isinstance(command_list, list)
+        else str(command_list)
+    )
+    ngrok_violations = validate_ngrok_compose_command(command_text)
+    assert not ngrok_violations, "\n".join(ngrok_violations)
+
+
+def test_tunnel_env_secrets_hygiene_and_vnpay_return_interpolation() -> None:
+    """T2/T6/T8: ngrok vars are empty in .env.example, never hardcoded or ':?' in compose, and VNPAY_RETURN_URL interpolates NGROK_DOMAIN."""
+    env_example = parse_env_example_keys(ENV_EXAMPLE_FILE)
+    assert env_example.get("NGROK_AUTHTOKEN") == ""
+    assert env_example.get("NGROK_DOMAIN") == ""
+
+    compose_data = yaml.safe_load(COMPOSE_FILE.read_text(encoding="utf-8"))
+    services = compose_data["services"]
+
+    ngrok_env, problems = normalize_compose_environment(
+        services["ngrok"].get("environment", {})
+    )
+    assert not problems
+    assert ngrok_env.get("NGROK_AUTHTOKEN") == "${NGROK_AUTHTOKEN:-}"
+    assert ngrok_env.get("NGROK_DOMAIN") == "${NGROK_DOMAIN:-}"
+
+    web_env, web_problems = normalize_compose_environment(
+        services["web"].get("environment", {})
+    )
+    assert not web_problems
+    assert (
+        web_env.get("VNPAY_RETURN_URL")
+        == "${VNPAY_RETURN_URL:-${NGROK_DOMAIN:+https://${NGROK_DOMAIN}/api/v1/payments/vnpay/return/}}"
+    )
+
+
+def test_nginx_tunnel_edge_allowlist_and_host_rewrite() -> None:
+    """T4/T5/G1/G4: nginx tunnel-edge exposes only GET on VNPAY IPN/Return paths, uses dynamic DNS + $request_uri, and avoids query logging."""
+    assert NGINX_TUNNEL_EDGE_FILE.is_file(), (
+        "Missing docker/nginx-tunnel-edge.conf edge allow-list configuration"
+    )
+    conf_text = NGINX_TUNNEL_EDGE_FILE.read_text(encoding="utf-8")
+
+    assert "server_tokens off;" in conf_text
+    assert "merge_slashes on;" in conf_text
+    assert (
+        'if ($request_uri !~ "^/api/v1/payments/vnpay/(ipn|return)/(\\?.*)?$")'
+        in conf_text
+    )
+    assert "if ($request_method != GET)" in conf_text
+    assert "return 405;" in conf_text
+    assert "location = /api/v1/payments/vnpay/ipn/" in conf_text
+    assert "location = /api/v1/payments/vnpay/return/" in conf_text
+    assert "set $backend web;" in conf_text
+    assert "proxy_pass http://$backend:8000$request_uri;" in conf_text
+    assert "proxy_set_header Host localhost;" in conf_text
+    assert "proxy_redirect off;" in conf_text
+    assert "location / {" in conf_text
+    assert "return 404;" in conf_text
+
+    violations = validate_nginx_tunnel_edge_config(conf_text)
+    assert not violations, "\n".join(violations)
+
+
+def test_nginx_and_ngrok_validators_reject_broken_configs() -> None:
+    """G5: synthetic negative checks for literal proxy_pass, missing resolver, missing $request_uri, missing --log=stdout, and query-leaking log_format."""
+    good_nginx = NGINX_TUNNEL_EDGE_FILE.read_text(encoding="utf-8")
+    assert validate_nginx_tunnel_edge_config(good_nginx) == []
+
+    # 1. Literal proxy_pass
+    bad_literal = good_nginx.replace(
+        "proxy_pass http://$backend:8000$request_uri;",
+        "proxy_pass http://web:8000$request_uri;",
+    )
+    assert any(
+        "literal upstream host" in v
+        for v in validate_nginx_tunnel_edge_config(bad_literal)
+    )
+
+    # 2. Missing resolver
+    bad_no_resolver = re.sub(r"resolver\s+[^;]+;", "", good_nginx)
+    assert any(
+        "resolver" in v for v in validate_nginx_tunnel_edge_config(bad_no_resolver)
+    )
+
+    # 3. Missing $request_uri
+    bad_no_req_uri = good_nginx.replace(
+        "proxy_pass http://$backend:8000$request_uri;",
+        "proxy_pass http://$backend:8000;",
+    )
+    assert any(
+        "$request_uri" in v for v in validate_nginx_tunnel_edge_config(bad_no_req_uri)
+    )
+
+    # 4. Missing --log=stdout
+    compose_data = yaml.safe_load(COMPOSE_FILE.read_text(encoding="utf-8"))
+    good_ngrok_cmd = "\n".join(
+        str(x) for x in compose_data["services"]["ngrok"]["command"]
+    )
+    assert validate_ngrok_compose_command(good_ngrok_cmd) == []
+    bad_no_log = good_ngrok_cmd.replace("--log=stdout --log-level=info", "")
+    assert any("--log=stdout" in v for v in validate_ngrok_compose_command(bad_no_log))
+
+    # 5. Access log format including $request / $args / $query_string
+    for bad_var in ("$request", "$args", "$query_string"):
+        bad_log = good_nginx.replace("$uri", bad_var)
+        assert any(
+            "exposes query/request variables" in v
+            for v in validate_nginx_tunnel_edge_config(bad_log)
+        )

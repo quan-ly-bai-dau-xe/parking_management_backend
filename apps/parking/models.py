@@ -84,9 +84,8 @@ class ParkingSlot(SoftDeleteModel):
 
     KIND_CHOICES = [
         ("STANDARD", "Ô tô tiêu chuẩn"),
+        ("PRIORITY", "Vị trí ưu tiên"),
         ("EV_CHARGING", "Xe điện có sạc"),
-        ("VIP", "Vị trí VIP"),
-        ("ACCESSIBLE", "Người khuyết tật"),
     ]
 
     STATUS_CHOICES = [
@@ -199,11 +198,17 @@ class SlotReservation(SoftDeleteModel):
         blank=True,
         related_name="reservations",
     )
+    ticket_type = models.ForeignKey(
+        "tickets.TicketType", on_delete=models.DO_NOTHING,
+        db_constraint=False, db_column="ticket_type_id",
+        null=True, blank=True, related_name="slot_reservations",
+    )
     reserved_name = models.CharField(max_length=100, null=True, blank=True)
     reserved_phone = models.CharField(max_length=15, null=True, blank=True)
     reserved_from = models.DateTimeField()
     reserved_until = models.DateTimeField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="ACTIVE")
+    deposit_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     notes = models.TextField(null=True, blank=True)
     created_by = models.ForeignKey(
         "employees.Employee",

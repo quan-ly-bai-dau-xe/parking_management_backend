@@ -308,13 +308,13 @@ def test_pagination_boundary_limits(auth_employee):
     client = APIClient()
     client.force_authenticate(user=auth_employee)
 
-    # page_size = 0
+    # Test page_size = 0
     res0 = client.get(
         "/api/v1/parking/vehicle-search/", {"q": "Toyota", "page_size": 0}
     )
     assert res0.status_code == status.HTTP_400_BAD_REQUEST
 
-    # page_size = -5
+    # Test page_size = -5
     res_neg = client.get(
         "/api/v1/parking/vehicle-search/", {"q": "Toyota", "page_size": -5}
     )

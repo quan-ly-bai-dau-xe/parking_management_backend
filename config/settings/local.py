@@ -2,7 +2,13 @@
 Local development settings.
 """
 
+import os
+
 from .base import *
+
+# Enable simulated VietQR wallet top-up in local development unless explicitly overridden
+if "WALLET_SIMULATED_TOPUP_ENABLED" not in os.environ:
+    WALLET_SIMULATED_TOPUP_ENABLED = True
 
 # Validate and configure Cloudinary SDK for runtime
 validate_cloudinary_credentials(
@@ -21,8 +27,29 @@ DEBUG = env("DEBUG", default=True)
 
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "[::1]"])
 
-# PostgreSQL 18.6 database configuration loaded from environment variables
-# (POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST, POSTGRES_PORT)
+# CORS & CSRF allowed origins for local development (ADR-0004, TL-52)
+# Defaults match docker-compose.yml and .env.example (ports 5173 and 3000 on localhost and 127.0.0.1)
+CORS_ALLOWED_ORIGINS = env.list(
+    "CORS_ALLOWED_ORIGINS",
+    default=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+)
+CSRF_TRUSTED_ORIGINS = env.list(
+    "CSRF_TRUSTED_ORIGINS",
+    default=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+)
+
+# PostgreSQL 18.6 database configuration loaded from environment variables:
+# POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST, POSTGRES_PORT
 # SQLite configuration completely removed per architecture specification.
 DB_POOL_ENABLE = env.bool("DB_POOL_ENABLE", default=False)
 DB_CONN_HEALTH_CHECKS = env.bool("DB_CONN_HEALTH_CHECKS", default=True)
@@ -64,8 +91,7 @@ INSTALLED_APPS += [
     # Add any development-only apps here
 ]
 
-# Disable password validation for development (optional)
-# AUTH_PASSWORD_VALIDATORS = []
+# Password validation is enabled by default.
 
 # Logging: Rule 07 Section 5 compliance - default False to prevent customer PII leakage
 LOG_SQL_QUERIES = env.bool("DJANGO_LOG_SQL_QUERIES", default=False)

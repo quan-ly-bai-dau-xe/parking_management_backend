@@ -53,7 +53,7 @@ class VehicleTypeListView(APIView):
                             {
                                 "id": 2,
                                 "code": "EV",
-                                "name": "Xe điện",
+                                "name": "Ô tô điện",
                                 "description": "Phương tiện thuần điện",
                             },
                         ],
