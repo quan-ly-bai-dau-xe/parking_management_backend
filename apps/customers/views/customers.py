@@ -159,12 +159,18 @@ class CustomerListCreateView(APIView):
 
         queryset = get_customers_queryset(filters=filters)
 
-        paginator = StandardResultsSetPagination()
-        page = paginator.paginate_queryset(queryset, request, view=self)
+        if "page" in request.query_params or "page_size" in request.query_params:
+            paginator = StandardResultsSetPagination()
+            page = paginator.paginate_queryset(queryset, request, view=self)
+            serializer = CustomerListSerializer(
+                page, many=True, context={"request": request}
+            )
+            return paginator.get_paginated_response(serializer.data)
+
         serializer = CustomerListSerializer(
-            page, many=True, context={"request": request}
+            queryset, many=True, context={"request": request}
         )
-        return paginator.get_paginated_response(serializer.data)
+        return Response(serializer.data)
 
     @extend_schema(
         operation_id="customers_create",
